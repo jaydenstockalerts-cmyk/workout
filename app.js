@@ -5,7 +5,7 @@
    flash are the reliable timer alerts on iPhone. Vibration calls are kept
    for Android/other browsers and fail silently on iOS. */
 
-const APP_VERSION = 'v5'; /* shown in Settings; bump with sw.js CACHE_VERSION */
+const APP_VERSION = 'v6'; /* shown in Settings; bump with sw.js CACHE_VERSION */
 
 /* ================= Exercise catalog ================= */
 const BAND_LEVELS = ['Light', 'Medium', 'Heavy', 'Extra Heavy'];
@@ -753,7 +753,9 @@ function settingsHTML() {
     '<p><button class="secondary-cta danger" data-action="reset">Reset all data</button></p></section>' +
     '<section class="card"><p class="eyebrow">Home Screen</p><h2>Install</h2><p class="muted">In Safari: <b>Share → Add to Home Screen</b>. ' +
     'After that it launches full-screen from its own icon and works offline.</p>' +
-    '<p class="muted small">Upper Body 2027 · ' + APP_VERSION + '</p></section>';
+    '<p class="muted small">Upper Body 2027 · ' + APP_VERSION + '</p>' +
+    '<p><button class="secondary-cta" data-action="check-update">Check for update</button></p>' +
+    '<p class="muted small" id="update-status" aria-live="polite"></p></section>';
   return html;
 }
 
@@ -917,6 +919,7 @@ function handleClick(e) {
     state.settings.rest[btn.getAttribute('data-ex')] = +btn.getAttribute('data-sec');
     save(); render();
   }
+  else if (act === 'check-update') checkForUpdate(btn);
   else if (act === 'export-json') exportJSON();
   else if (act === 'export-csv') exportCSV();
   else if (act === 'import') document.getElementById('import-file').click();
@@ -964,6 +967,44 @@ document.getElementById('view').addEventListener('input', (e) => {
   }
 });
 
+/* ---------- App updates ---------- */
+let swRegistration = null;
+async function checkForUpdate(btn) {
+  const status = document.getElementById('update-status');
+  const say = (msg) => { if (status) status.textContent = msg; };
+  if (!('serviceWorker' in navigator)) { say('Updates are not supported in this browser.'); return; }
+  if (btn) btn.disabled = true;
+  say('Checking for updates…');
+  try {
+    const reg = swRegistration ||
+      await navigator.serviceWorker.getRegistration() ||
+      await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
+    swRegistration = reg;
+    await reg.update();
+    const activate = (worker) => {
+      say('Update found — installing…');
+      worker.postMessage({ type: 'SKIP_WAITING' });
+      /* controllerchange normally reloads; this is the fallback. */
+      setTimeout(() => window.location.reload(), 1200);
+    };
+    if (reg.waiting) { activate(reg.waiting); return; }
+    if (reg.installing) {
+      say('Update downloading…');
+      const worker = reg.installing;
+      worker.addEventListener('statechange', () => {
+        if (worker.state === 'installed' && navigator.serviceWorker.controller) activate(worker);
+        else if (worker.state === 'activated') window.location.reload();
+        else if (worker.state === 'redundant') { say('Update failed — try again in a minute.'); if (btn) btn.disabled = false; }
+      });
+      return;
+    }
+    say('You are on the latest version (' + APP_VERSION + ').');
+  } catch (err) {
+    say('Could not check — are you online?');
+  }
+  if (btn) btn.disabled = false;
+}
+
 /* ---------- Init ---------- */
 render();
 if ('serviceWorker' in navigator) {
@@ -979,7 +1020,10 @@ if ('serviceWorker' in navigator) {
     window.location.reload();
   });
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('sw.js').then((reg) => {
+    /* updateViaCache 'none': update checks bypass the HTTP cache, so the
+       max-age=600 GitHub Pages sends on sw.js cannot pin an old worker. */
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
+      swRegistration = reg;
       reg.update().catch(() => {});
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') reg.update().catch(() => {});
