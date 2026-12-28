@@ -5,7 +5,7 @@
    flash are the reliable timer alerts on iPhone. Vibration calls are kept
    for Android/other browsers and fail silently on iOS. */
 
-const APP_VERSION = 'v3'; /* shown in Settings; bump with sw.js CACHE_VERSION */
+const APP_VERSION = 'v4'; /* shown in Settings; bump with sw.js CACHE_VERSION */
 
 /* ================= Exercise catalog ================= */
 const BAND_LEVELS = ['Light', 'Medium', 'Heavy', 'Extra Heavy'];
@@ -210,6 +210,7 @@ function loadState() {
 let state = loadState();
 let currentTab = 'today';
 let expandedHistory = null;
+let openNotes = new Set();
 let audioCtx = null;
 
 function save() {
@@ -358,8 +359,11 @@ function tickTimer() {
   document.getElementById('rest-clock').textContent = fmtClock(remaining);
   document.getElementById('rest-next').textContent = timer.label;
   document.getElementById('rest-pause').textContent = timer.pausedRemaining != null ? 'Resume' : 'Pause';
-  const pct = Math.max(0, Math.min(100, (remaining / timer.total) * 100));
-  document.getElementById('rest-bar-fill').style.width = pct + '%';
+  const frac = Math.max(0, Math.min(1, remaining / timer.total));
+  const ring = document.getElementById('rest-ring-fg');
+  const circ = 2 * Math.PI * 33;
+  ring.style.strokeDasharray = circ.toFixed(1);
+  ring.style.strokeDashoffset = (circ * (1 - frac)).toFixed(1);
   if (remaining <= 0 && timer.pausedRemaining == null) {
     stopTimer(); beep();
     if (state.settings.vibrate && navigator.vibrate) navigator.vibrate([200, 100, 200, 100, 300]);
@@ -368,14 +372,22 @@ function tickTimer() {
     toast('Rest over — next set!');
   }
 }
-setInterval(() => {
-  tickTimer();
+function updateHeader() {
   const el = document.getElementById('elapsed');
+  const wp = document.getElementById('workout-progress');
   if (state.active) {
     el.classList.remove('hidden');
     el.textContent = fmtClock((Date.now() - state.active.startedAt) / 1000);
-  } else el.classList.add('hidden');
-}, 250);
+    const total = state.active.entries.reduce((n, en) => n + en.sets.length, 0);
+    const done = state.active.entries.reduce((n, en) => n + en.sets.filter((x) => x.done).length, 0);
+    wp.classList.remove('hidden');
+    document.getElementById('wp-label').textContent =
+      (state.active.kind === 'push' ? 'Push' : 'Pull') + ' workout';
+    document.getElementById('wp-count').textContent = done + '/' + total + ' sets';
+    document.getElementById('wp-fill').style.width = (total ? (done / total) * 100 : 0) + '%';
+  } else { el.classList.add('hidden'); wp.classList.add('hidden'); }
+}
+setInterval(() => { tickTimer(); updateHeader(); }, 250);
 document.addEventListener('visibilitychange', tickTimer);
 (function restoreTimer() {
   try {
@@ -509,6 +521,7 @@ function render() {
   else if (currentTab === 'progress') view.innerHTML = progressHTML();
   else if (currentTab === 'history') view.innerHTML = historyHTML();
   else view.innerHTML = settingsHTML();
+  updateHeader();
 }
 function todayHTML() {
   const now = new Date(); const kind = DAY_KIND[now.getDay()];
@@ -524,13 +537,14 @@ function todayHTML() {
     computePrefill(ex, state.sessions, state.settings, state.choices[ex.id]).ready).length;
   let cta = '';
   if (kind === 'rest') {
-    cta = '<h2>Rest day 😴</h2><p class="muted">Sunday is off. Growth happens between sessions — eat, sleep, come back Monday.</p>' +
+    cta = '<p class="eyebrow">Sunday</p><h2>Rest day 😴</h2><p class="plan-line">Sunday is off. Growth happens between sessions — eat, sleep, come back Monday.</p>' +
       '<div class="stat-row"><button class="secondary-cta" data-action="start" data-kind="push">Do Push anyway</button>' +
       '<button class="secondary-cta" data-action="start" data-kind="pull">Do Pull anyway</button></div>';
   } else {
     const doneToday = state.sessions.some((s) => s.date === todayStr() && s.kind === kind);
-    cta = '<h2>' + (kind === 'push' ? 'Push day' : 'Pull day') + (doneToday ? ' — done ✓' : '') + '</h2>' +
-      '<p class="muted">' + (kind === 'push'
+    cta = '<p class="eyebrow">' + (doneToday ? 'Completed today' : 'Today\'s workout') + '</p><h2>' +
+      (kind === 'push' ? 'Push day' : 'Pull day') + (doneToday ? ' ✓' : '') + '</h2>' +
+      '<p class="plan-line">' + (kind === 'push'
         ? 'Bench · ' + (state.altNext === 'incline' ? 'Incline press' : 'Overhead press') + ' · lateral/tricep superset · push-ups'
         : 'Rows · band pulldown · rear delt/curl superset · hammer curls' +
           ((now.getDay() === 2 || now.getDay() === 6) ? ' · core' : '')) + '</p>' +
@@ -539,41 +553,42 @@ function todayHTML() {
       '<p style="margin-top:10px"><button class="secondary-cta" data-action="start" data-kind="' +
       (kind === 'push' ? 'pull' : 'push') + '">Switch to ' + (kind === 'push' ? 'Pull' : 'Push') + ' instead</button></p>';
   }
-  return '<section class="card">' + cta + '<div class="week-strip">' + strip + '</div>' +
+  return '<section class="card hero">' + cta + '<div class="week-strip">' + strip + '</div>' +
     '<div class="stat-row"><div class="stat"><div class="num">' + consistency() + '/6</div><div class="lbl">THIS WEEK</div></div>' +
     '<div class="stat"><div class="num">' + streak() + '</div><div class="lbl">SESSION STREAK</div></div>' +
     '<div class="stat"><div class="num">' + readyCount + '</div><div class="lbl">READY TO MOVE UP</div></div></div></section>' +
-    '<section class="card"><h2>How overload works here</h2>' +
+    '<section class="card"><p class="eyebrow">Progressive overload</p><h2>How overload works here</h2>' +
     '<p class="muted">Hit the <b>top of the rep range on every set</b> and the app moves you up ' +
     state.settings.increment + ' lb next session, back to the bottom of the range. ' +
     'Just beat last time by a rep somewhere and you are progressing.</p></section>';
 }
 function lastLineHTML(ex, pre) {
-  if (!pre.last) return '<p class="last-line muted">First time — calibration session. Pick a weight that leaves 2–3 reps in the tank.</p>';
+  if (!pre.last) return '<div class="info-strip"><span>✦</span><span><b>Calibration session.</b> Pick a weight that leaves 2–3 reps in the tank.</span></div>';
   const trend = trendFor(ex, state.sessions);
   const trendHtml = trend === 'up' ? ' <span class="trend-up">▲ improving</span>'
     : trend === 'down' ? ' <span class="trend-flat">▼ down last time</span>' : ' <span class="trend-flat">● steady</span>';
   const desc = ex.band ? pre.last.band + ' band × ' + pre.last.reps.join('/')
     : ex.bodyweight ? pre.last.variation + ' × ' + pre.last.reps.join('/')
     : pre.last.weight + ' ' + ex.unit + ' × ' + pre.last.reps.join('/');
-  return '<p class="last-line">Last: <b>' + esc(desc) + '</b>' + trendHtml + '</p>';
+  return '<div class="info-strip"><span>↺</span><span>Last time: <b>' + esc(desc) + '</b></span>' + trendHtml + '</div>';
 }
 function workoutHTML() {
   const a = state.active;
-  let html = '<section class="card"><h2>' + (a.kind === 'push' ? 'Push' : 'Pull') + ' workout</h2>' +
-    '<p class="muted small">Check off each set — rest timer starts automatically' +
-    ' (after the pair on supersets). Tap ▶ for the demo.</p></section>';
+  let html = '<div class="workout-head"><h2>' + (a.kind === 'push' ? 'Push' : 'Pull') + '</h2>' +
+    '<div class="hint">Check a set to start<br>your rest timer</div></div>';
   a.entries.forEach((en, ei) => {
     const ex = EX[en.exId];
     const pre = en.prefill || computePrefill(ex, state.sessions, state.settings, state.choices[ex.id]);
-    html += '<section class="card exercise" data-entry="' + ei + '">';
+    const allDone = en.sets.length > 0 && en.sets.every((x) => x.done);
+    html += '<section class="card exercise' + (allDone ? ' all-done' : '') + '" data-entry="' + ei + '">';
     if (ex.superset) html += '<div class="superset-tag">SUPERSET — no rest between a/b</div>';
-    html += '<div class="ex-head"><div><h3 class="ex-name">' + esc(ex.name) + '</h3>' +
-      '<div class="ex-meta">' + ex.sets + ' × ' + (ex.bodyweight ? 'max' : ex.repLow + '–' + ex.repHigh) +
+    html += '<div class="ex-head"><div class="ex-chip">' + (allDone ? '✓' : (ei + 1)) + '</div>' +
+      '<div class="ex-titles"><h3 class="ex-name">' + esc(ex.name) + '</h3>' +
+      '<div class="ex-meta">' + ex.sets + ' sets × ' + (ex.bodyweight ? 'max' : ex.repLow + '–' + ex.repHigh) +
       ' reps · rest ' + (state.settings.rest[ex.id] != null ? state.settings.rest[ex.id] : ex.rest) + 's</div></div>' +
-      '<button class="demo-btn" data-action="demo" data-ex="' + ex.id + '" aria-label="Show demo">▶</button></div>';
-    if (pre.movedUp) html += '<p><span class="badge badge-moveup">MOVED UP ↑</span></p>';
-    else if (pre.ready && !pre.promptChoice) html += '<p><span class="badge badge-ready">READY TO MOVE UP</span></p>';
+      '<button class="demo-btn" data-action="demo" data-ex="' + ex.id + '" aria-label="Show demo for ' + esc(ex.name) + '"><span class="play">▶</span>Demo</button></div>';
+    if (pre.movedUp) html += '<div class="badge-row"><span class="badge badge-moveup">↑ MOVED UP</span></div>';
+    else if (pre.ready && !pre.promptChoice) html += '<div class="badge-row"><span class="badge badge-ready">READY TO MOVE UP</span></div>';
     html += lastLineHTML(ex, pre);
     if (pre.suggestion) {
       html += '<div class="suggest"><p>' + esc(pre.suggestion) + '</p>';
@@ -600,34 +615,45 @@ function workoutHTML() {
         ['Band Crunch', 'Dead Bug'].map((v) => '<option' + (en.sets[0].variation === v ? ' selected' : '') + '>' + v + '</option>').join('') +
         '</select></div>';
     }
-    en.sets.forEach((s, si) => { html += setRowHTML(ex, ei, si, s); });
-    html += '<div class="ex-actions"><button data-action="add-set" data-entry="' + ei + '">+ Add set</button>' +
-      (en.sets.length > 1 ? '<button data-action="remove-set" data-entry="' + ei + '">− Remove set</button>' : '') +
-      (ex.alt ? '<button data-action="swap-alt" data-entry="' + ei + '">⇄ Swap to ' + esc(EX[ex.alt].name) + '</button>' : '') +
+    html += '<div class="set-cols"><span>Set</span><span>' +
+      (ex.band ? 'Band' : ex.bodyweight ? 'Type' : ex.core ? 'Mode' : 'Weight') +
+      '</span><span>Reps</span><span>Done</span></div>';
+    const currentSet = en.sets.findIndex((x) => !x.done);
+    en.sets.forEach((s, si) => { html += setRowHTML(ex, ei, si, s, si === currentSet); });
+    const noteOpen = !!(en.note && en.note.trim()) || openNotes.has(ei);
+    html += '<div class="ex-actions"><button class="text-btn accent" data-action="add-set" data-entry="' + ei + '">+ Add set</button>' +
+      (en.sets.length > 1 ? '<button class="text-btn" data-action="remove-set" data-entry="' + ei + '">− Remove</button>' : '') +
+      (ex.alt ? '<button class="text-btn" data-action="swap-alt" data-entry="' + ei + '">⇄ ' + esc(EX[ex.alt].name) + '</button>' : '') +
+      '<span class="spacer"></span>' +
+      (noteOpen ? '' : '<button class="text-btn" data-action="toggle-note" data-entry="' + ei + '">+ Note</button>') +
       '</div>';
-    html += '<input class="note-input" data-field="note" data-entry="' + ei + '" placeholder="Notes (grip, bench angle, how it felt…)" value="' + esc(en.note || '') + '">';
+    if (noteOpen) {
+      html += '<input class="note-input" data-field="note" data-entry="' + ei + '" placeholder="Note — grip, bench angle, how it felt…" value="' + esc(en.note || '') + '">';
+    }
     html += '</section>';
   });
   html += '<button class="big-cta" data-action="finish">Finish workout</button>' +
     '<p style="margin-top:10px"><button class="secondary-cta danger" data-action="discard">Discard workout</button></p>';
   return html;
 }
-function setRowHTML(ex, ei, si, s) {
+function setRowHTML(ex, ei, si, s, isCurrent) {
   const weightStepper = (ex.band || ex.bodyweight || ex.core)
     ? '<div class="stepper solo"><div class="val"><b>' + (ex.band ? '🎗' : ex.bodyweight ? 'BW' : '—') + '</b><span>' + esc(ex.unit) + '</span></div></div>'
     : '<div class="stepper"><button data-action="step" data-entry="' + ei + '" data-set="' + si + '" data-field="weight" data-delta="-5" aria-label="Less weight">−</button>' +
       '<div class="val"><b>' + s.weight + '</b><span>' + esc(ex.unit) + '</span></div>' +
       '<button data-action="step" data-entry="' + ei + '" data-set="' + si + '" data-field="weight" data-delta="5" aria-label="More weight">+</button></div>';
-  return '<div class="set-row' + (s.done ? ' done-row' : '') + '">' +
+  return '<div class="set-block' + (s.done ? ' done-block' : isCurrent ? ' current' : '') + '">' +
+    '<div class="set-row">' +
     '<div class="set-num">' + (si + 1) + '</div>' + weightStepper +
     '<div class="stepper"><button data-action="step" data-entry="' + ei + '" data-set="' + si + '" data-field="reps" data-delta="-1" aria-label="Fewer reps">−</button>' +
     '<div class="val"><b>' + s.reps + '</b><span>REPS</span></div>' +
     '<button data-action="step" data-entry="' + ei + '" data-set="' + si + '" data-field="reps" data-delta="1" aria-label="More reps">+</button></div>' +
-    '<button class="check-btn' + (s.done ? ' done' : '') + '" data-action="check" data-entry="' + ei + '" data-set="' + si + '" aria-label="Check off set">' + (s.done ? '✓' : '○') + '</button></div>' +
-    '<div class="rir-row"><span>RIR</span>' +
+    '<button class="check-btn' + (s.done ? ' done' : '') + '" data-action="check" data-entry="' + ei + '" data-set="' + si +
+    '" aria-label="' + (s.done ? 'Set done — tap to undo' : 'Mark set done') + '" aria-pressed="' + !!s.done + '">✓</button></div>' +
+    '<div class="rir-row"><span class="rir-label">RIR</span><div class="rir-seg" role="group" aria-label="Reps in reserve">' +
     [0, 1, 2, '3+'].map((r) => '<button class="rir-btn' + (String(s.rir) === String(r) ? ' sel' : '') +
       '" data-action="rir" data-entry="' + ei + '" data-set="' + si + '" data-rir="' + r + '">' + r + '</button>').join('') +
-    '</div>';
+    '</div></div></div>';
 }
 
 /* ---------- Rendering: Progress / History / Settings ---------- */
@@ -645,16 +671,16 @@ function chartSVG(points, key, label) {
     '<div class="small muted">' + esc(points[0].date) + ' → ' + esc(points[points.length - 1].date) + '</div></div>';
 }
 function progressHTML() {
-  let html = '<section class="card"><h2>Progress</h2>' +
+  let html = '<section class="card hero"><p class="eyebrow">Your training</p><h2>Progress</h2>' +
     '<div class="stat-row"><div class="stat"><div class="num">' + state.sessions.length + '</div><div class="lbl">WORKOUTS</div></div>' +
     '<div class="stat"><div class="num">' + consistency() + '/6</div><div class="lbl">THIS WEEK</div></div>' +
     '<div class="stat"><div class="num">' + streak() + '</div><div class="lbl">STREAK</div></div></div></section>';
   EXERCISES.forEach((ex) => {
     const st = exerciseStats(ex, state.sessions, state.settings, state.choices[ex.id]);
-    html += '<section class="card progress-ex"><div class="ex-head"><div><h3 class="ex-name">' + esc(ex.name) + '</h3>' +
+    html += '<section class="card progress-ex"><div class="ex-head"><div class="ex-titles"><h3 class="ex-name">' + esc(ex.name) + '</h3>' +
       '<div class="ex-meta">' + esc(ex.muscles) + '</div></div>' +
-      '<button class="demo-btn" data-action="demo" data-ex="' + ex.id + '" aria-label="Show demo">▶</button></div>';
-    if (st.ready) html += '<p><span class="badge badge-ready">READY TO MOVE UP</span></p>';
+      '<button class="demo-btn" data-action="demo" data-ex="' + ex.id + '" aria-label="Show demo for ' + esc(ex.name) + '"><span class="play">▶</span>Demo</button></div>';
+    if (st.ready) html += '<div class="badge-row"><span class="badge badge-ready">READY TO MOVE UP</span></div>';
     if (!st.count) { html += '<p class="muted">Not logged yet — start ' + ex.startWeight + ' ' + esc(ex.unit) + '.</p></section>'; return; }
     html += '<div class="kv"><span>Top weight PR</span><b>' + (ex.band || ex.bodyweight || ex.core ? '—' : st.prWeight + ' ' + esc(ex.unit)) + '</b></div>' +
       '<div class="kv"><span>Best set</span><b>' + st.prReps + ' reps</b></div>' +
@@ -669,9 +695,9 @@ function progressHTML() {
 }
 function historyHTML() {
   if (!state.sessions.length) {
-    return '<section class="card"><h2>History</h2><p class="muted">No workouts logged yet. Your first session starts the streak.</p></section>';
+    return '<section class="card"><p class="eyebrow">Past sessions</p><h2>History</h2><p class="muted">No workouts logged yet. Your first session starts the streak.</p></section>';
   }
-  let html = '<section class="card"><h2>History</h2><p class="muted small">Tap a session to view, edit, or delete it.</p></section>';
+  let html = '<div class="workout-head"><h2>History</h2><div class="hint">Tap a session to<br>view or edit it</div></div>';
   state.sessions.slice().reverse().forEach((s) => {
     const setsDone = s.entries.reduce((n, en) => n + en.sets.filter((x) => x.done).length, 0);
     const mins = s.finishedAt ? Math.max(1, Math.round((s.finishedAt - s.startedAt) / 60000)) : '—';
@@ -699,12 +725,12 @@ function historyHTML() {
 }
 function settingsHTML() {
   const s = state.settings;
-  let html = '<section class="card"><h2>Settings</h2>' +
+  let html = '<div class="workout-head"><h2>Settings</h2></div><section class="card"><p class="eyebrow">Workout</p><h2>Preferences</h2>' +
     '<div class="setting-row"><label>Weight increment (lb)</label>' +
     '<input type="number" id="set-increment" value="' + s.increment + '" min="1" step="1"></div>' +
     '<div class="setting-row"><label>Timer sound</label><button class="toggle' + (s.sound ? ' on' : '') + '" data-action="toggle" data-key="sound">' + (s.sound ? 'ON' : 'OFF') + '</button></div>' +
     '<div class="setting-row"><label>Vibration</label><button class="toggle' + (s.vibrate ? ' on' : '') + '" data-action="toggle" data-key="vibrate">' + (s.vibrate ? 'ON' : 'OFF') + '</button></div></section>';
-  html += '<section class="card"><h2>Rest times</h2><p class="muted small">Seconds after each set (after the pair on supersets).</p>';
+  html += '<section class="card"><p class="eyebrow">Timer</p><h2>Rest times</h2><p class="muted small">Seconds after each set (after the pair on supersets).</p>';
   EXERCISES.forEach((ex) => {
     html += '<div class="setting-row"><label>' + esc(ex.name) + '</label>' +
       '<input type="number" min="0" step="5" value="' + (s.rest[ex.id] != null ? s.rest[ex.id] : ex.rest) +
@@ -713,19 +739,19 @@ function settingsHTML() {
         '<button data-action="rest-preset" data-ex="' + ex.id + '" data-sec="' + p + '"' +
         ((s.rest[ex.id] != null ? s.rest[ex.id] : ex.rest) === p ? ' class="sel"' : '') + '>' + p + 's</button>').join('') + '</div>';
   });
-  html += '</section><section class="card"><h2>Starting weights</h2><p class="muted small">Used before your first logged session of each exercise.</p>';
+  html += '</section><section class="card"><p class="eyebrow">Calibration</p><h2>Starting weights</h2><p class="muted small">Used before your first logged session of each exercise.</p>';
   EXERCISES.filter((ex) => ex.startWeight > 0).forEach((ex) => {
     html += '<div class="setting-row"><label>' + esc(ex.name) + ' (' + esc(ex.unit) + ')</label>' +
       '<input type="number" min="0" step="5" value="' + s.startWeights[ex.id] + '" data-start="' + ex.id + '"></div>';
   });
-  html += '</section><section class="card"><h2>Your data</h2>' +
+  html += '</section><section class="card"><p class="eyebrow">Backup</p><h2>Your data</h2>' +
     '<div class="warn"><b>Logs live on this phone only.</b> Deleting the app or clearing Safari website data erases them. Export a backup regularly — monthly is plenty.</div>' +
     '<p style="margin-top:12px"><button class="secondary-cta" data-action="export-json">Export backup (JSON)</button></p>' +
     '<p><button class="secondary-cta" data-action="export-csv">Export log (CSV)</button></p>' +
     '<p><button class="secondary-cta" data-action="import">Import backup (JSON)</button></p>' +
     '<input type="file" id="import-file" accept="application/json,.json" class="hidden">' +
     '<p><button class="secondary-cta danger" data-action="reset">Reset all data</button></p></section>' +
-    '<section class="card"><h2>Install</h2><p class="muted">In Safari: <b>Share → Add to Home Screen</b>. ' +
+    '<section class="card"><p class="eyebrow">Home Screen</p><h2>Install</h2><p class="muted">In Safari: <b>Share → Add to Home Screen</b>. ' +
     'After that it launches full-screen from its own icon and works offline.</p>' +
     '<p class="muted small">Upper Body 2027 · ' + APP_VERSION + '</p></section>';
   return html;
@@ -840,6 +866,12 @@ function handleClick(e) {
           'Next: ' + EX[next.exId].name);
       }
     }
+  }
+  else if (act === 'toggle-note' && a) {
+    const ei = +btn.getAttribute('data-entry');
+    openNotes.add(ei); render();
+    const input = document.querySelector('.note-input[data-entry="' + ei + '"]');
+    if (input) input.focus();
   }
   else if (act === 'add-set' && a) {
     const en = a.entries[+btn.getAttribute('data-entry')];
