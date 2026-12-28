@@ -12,40 +12,40 @@ const PUSHUP_VARIATIONS = ['Board — chest grip', 'Board — triceps grip', 'Bo
 
 const EXERCISES = [
   { id:'bench', name:'DB Bench Press', day:'push', sets:3, repLow:6, repHigh:10, startWeight:35,
-    unit:'lb each', rest:105, demo:'bench', muscles:'Chest · front delts · triceps',
+    unit:'lb ea', rest:90, demo:'bench', muscles:'Chest · front delts · triceps',
     cues:['Feet planted, shoulder blades pinched into the bench.','Lower the dumbbells to chest level with a deep stretch, elbows ~45–75°.','Press up and slightly together; control the way down.'] },
   { id:'incline', name:'Incline DB Press', day:'push', alt:'overhead', sets:2, repLow:8, repHigh:12, startWeight:30,
-    unit:'lb each', rest:90, demo:'incline', muscles:'Upper chest · front delts · triceps',
+    unit:'lb ea', rest:90, demo:'incline', muscles:'Upper chest · front delts · triceps',
     cues:['Bench at ~30°, not steeper.','Deep stretch at the bottom, wrists stacked over elbows.','Stop a rep or two shy of failure.'] },
   { id:'overhead', name:'Seated DB Overhead Press', day:'push', alt:'incline', sets:2, repLow:8, repHigh:12, startWeight:25,
-    unit:'lb each', rest:90, demo:'overhead', muscles:'Shoulders · triceps',
+    unit:'lb ea', rest:90, demo:'overhead', muscles:'Shoulders · triceps',
     cues:['Sit tall, ribs down, glutes squeezed.','Start at ear height, press to lockout overhead.','No leaning back to turn it into an incline press.'] },
   { id:'lateral', name:'DB Lateral Raises', day:'push', sets:3, repLow:12, repHigh:20, startWeight:10,
-    unit:'lb each', rest:60, small:true, superset:'push-super', demo:'lateral', muscles:'Side delts',
+    unit:'lb ea', rest:60, small:true, superset:'push-super', demo:'lateral', muscles:'Side delts',
     cues:['Slight bend in the elbows, lead with the elbows.','Raise to shoulder height, pinkies slightly up.','Slow 2–3s lowering; no swinging.'] },
   { id:'tricep', name:'DB Overhead Tricep Extension', day:'push', sets:3, repLow:10, repHigh:15, startWeight:25,
-    unit:'lb (one DB)', rest:60, superset:'push-super', demo:'tricep', muscles:'Triceps (long head)',
+    unit:'one DB', rest:60, superset:'push-super', demo:'tricep', muscles:'Triceps (long head)',
     cues:['One dumbbell, both hands, elbows pointing forward.','Lower behind your head for a full stretch.','Keep upper arms still; only forearms move.'] },
   { id:'pushup', name:'Push-Ups', day:'push', sets:1, repLow:1, repHigh:20, startWeight:0,
-    unit:'bodyweight', rest:0, bodyweight:true, demo:'pushup', muscles:'Chest · triceps · shoulders',
+    unit:'BW', rest:0, bodyweight:true, demo:'pushup', muscles:'Chest · triceps · shoulders',
     cues:['One set, stop 1 rep shy of failure.','Full range: chest to board/floor, lock out at top.','Rotate board grips between sessions.'] },
   { id:'row', name:'Chest-Supported DB Row', day:'pull', sets:3, repLow:8, repHigh:12, startWeight:35,
-    unit:'lb each', rest:105, demo:'row', muscles:'Mid-back · lats · rear delts · biceps',
+    unit:'lb ea', rest:90, demo:'row', muscles:'Mid-back · lats · rear delts · biceps',
     cues:['Chest glued to the incline bench, feet braced.','Pull elbows back and slightly out, squeeze shoulder blades.','Full stretch at the bottom every rep.'] },
   { id:'pulldown', name:'Kneeling Band Lat Pulldown', day:'pull', sets:3, repLow:10, repHigh:15, startWeight:0,
     unit:'band', rest:90, band:true, demo:'pulldown', muscles:'Lats · biceps',
     cues:['Anchor high, kneel tall, slight lean back.','Pull elbows down to your ribs, chest up.','Full stretch overhead at the top of each rep.'] },
   { id:'rearfly', name:'Chest-Supported Rear Delt Fly', day:'pull', sets:2, repLow:12, repHigh:20, startWeight:10,
-    unit:'lb each', rest:60, small:true, superset:'pull-super', demo:'rearfly', muscles:'Rear delts · upper back',
+    unit:'lb ea', rest:60, small:true, superset:'pull-super', demo:'rearfly', muscles:'Rear delts · upper back',
     cues:['Chest on incline bench, slight elbow bend.','Open arms wide like a reverse hug.','Light weight, slow lowering, no shrugging.'] },
   { id:'inclinecurl', name:'Incline DB Curl', day:'pull', sets:2, repLow:8, repHigh:12, startWeight:15,
-    unit:'lb each', rest:60, small:true, superset:'pull-super', demo:'curl', muscles:'Biceps (long head)',
+    unit:'lb ea', rest:60, small:true, superset:'pull-super', demo:'curl', muscles:'Biceps (long head)',
     cues:['Bench ~45–60°, arms hang behind your torso.','Curl without swinging or drifting elbows forward.','Full stretch at the bottom every rep.'] },
   { id:'hammer', name:'Hammer Curls', day:'pull', sets:2, repLow:10, repHigh:15, startWeight:20,
-    unit:'lb each', rest:60, small:true, demo:'hammer', muscles:'Biceps · brachialis · forearms',
+    unit:'lb ea', rest:60, small:true, demo:'hammer', muscles:'Biceps · brachialis · forearms',
     cues:['Neutral grip, elbows pinned to your sides.','Curl across slightly toward the opposite shoulder.','Control the lowering; no body English.'] },
   { id:'core', name:'Core — Band Crunch / Dead Bug', day:'pull', sets:2, repLow:8, repHigh:20, startWeight:0,
-    unit:'reps or sec', rest:45, core:true, demo:'crunch', muscles:'Abs · core stability',
+    unit:'reps/sec', rest:45, core:true, demo:'crunch', muscles:'Abs · core stability',
     cues:['Band crunch: curl ribs toward pelvis, exhale hard.','Dead bug: low back pressed to floor, move slow.','Log reps, or seconds if you hold/brace.'] }
 ];
 const EX = {};
@@ -568,7 +568,7 @@ function workoutHTML() {
     if (ex.superset) html += '<div class="superset-tag">SUPERSET — no rest between a/b</div>';
     html += '<div class="ex-head"><div><h3 class="ex-name">' + esc(ex.name) + '</h3>' +
       '<div class="ex-meta">' + ex.sets + ' × ' + (ex.bodyweight ? 'max' : ex.repLow + '–' + ex.repHigh) +
-      ' reps · rest ' + (state.settings.rest[ex.id] || ex.rest) + 's</div></div>' +
+      ' reps · rest ' + (state.settings.rest[ex.id] != null ? state.settings.rest[ex.id] : ex.rest) + 's</div></div>' +
       '<button class="demo-btn" data-action="demo" data-ex="' + ex.id + '" aria-label="Show demo">▶</button></div>';
     if (pre.movedUp) html += '<p><span class="badge badge-moveup">MOVED UP ↑</span></p>';
     else if (pre.ready && !pre.promptChoice) html += '<p><span class="badge badge-ready">READY TO MOVE UP</span></p>';
@@ -612,7 +612,7 @@ function workoutHTML() {
 }
 function setRowHTML(ex, ei, si, s) {
   const weightStepper = (ex.band || ex.bodyweight || ex.core)
-    ? '<div class="stepper"><div class="val"><b>' + (ex.band ? '🎗' : ex.bodyweight ? 'BW' : '—') + '</b><span>' + esc(ex.unit) + '</span></div></div>'
+    ? '<div class="stepper solo"><div class="val"><b>' + (ex.band ? '🎗' : ex.bodyweight ? 'BW' : '—') + '</b><span>' + esc(ex.unit) + '</span></div></div>'
     : '<div class="stepper"><button data-action="step" data-entry="' + ei + '" data-set="' + si + '" data-field="weight" data-delta="-5" aria-label="Less weight">−</button>' +
       '<div class="val"><b>' + s.weight + '</b><span>' + esc(ex.unit) + '</span></div>' +
       '<button data-action="step" data-entry="' + ei + '" data-set="' + si + '" data-field="weight" data-delta="5" aria-label="More weight">+</button></div>';
@@ -709,7 +709,7 @@ function settingsHTML() {
       '" data-rest="' + ex.id + '" aria-label="Rest seconds for ' + esc(ex.name) + '"></div>' +
       '<div class="preset-row">' + [30, 45, 60, 90, 120, 180].map((p) =>
         '<button data-action="rest-preset" data-ex="' + ex.id + '" data-sec="' + p + '"' +
-        ((s.rest[ex.id] || ex.rest) === p ? ' class="sel"' : '') + '>' + p + 's</button>').join('') + '</div>';
+        ((s.rest[ex.id] != null ? s.rest[ex.id] : ex.rest) === p ? ' class="sel"' : '') + '>' + p + 's</button>').join('') + '</div>';
   });
   html += '</section><section class="card"><h2>Starting weights</h2><p class="muted small">Used before your first logged session of each exercise.</p>';
   EXERCISES.filter((ex) => ex.startWeight > 0).forEach((ex) => {
