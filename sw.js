@@ -2,7 +2,7 @@
    Cache-first app shell so the app works fully offline after first load.
    Bump CACHE_VERSION on every deploy to ship updates.
    Workout logs live in localStorage and are NEVER touched by updates. */
-const CACHE_VERSION = 'ubw-v6';
+const CACHE_VERSION = 'ubw-v7';
 const APP_SHELL = [
   './',
   './index.html',
