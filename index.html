@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Upper Body 2027</title>
 <meta name="description" content="6x/week upper-body push/pull workout tracker with double-progression overload logging and rest timers.">
-<meta name="theme-color" content="#0b0e13">
+<meta name="theme-color" content="#0a0d12">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -17,20 +17,35 @@
 </head>
 <body>
 <header id="app-header">
-  <div>
-    <h1>Upper Body <span>2027</span></h1>
-    <p id="header-sub">Push / Pull · 6× a week</p>
+  <div class="header-row">
+    <div class="brand-mark" aria-hidden="true">UB</div>
+    <div class="header-titles">
+      <h1>Upper Body <span>2027</span></h1>
+      <p id="header-sub">Push / Pull · 6× a week</p>
+    </div>
+    <div id="elapsed" class="elapsed hidden" aria-label="Workout elapsed time">0:00</div>
   </div>
-  <div id="elapsed" class="elapsed hidden" aria-label="Workout elapsed time">0:00</div>
+  <div id="workout-progress" class="workout-progress hidden">
+    <div class="wp-meta"><span id="wp-label">Workout</span><b id="wp-count">0/0 sets</b></div>
+    <div class="wp-track"><div id="wp-fill"></div></div>
+  </div>
 </header>
 
 <main id="view" tabindex="-1"></main>
 
 <div id="rest-timer" class="rest-timer hidden" role="timer" aria-live="polite">
   <div class="rest-main">
-    <div class="rest-label">REST</div>
-    <div id="rest-clock" class="rest-clock">1:00</div>
-    <div id="rest-next" class="rest-next"></div>
+    <div class="rest-ring">
+      <svg viewBox="0 0 76 76" aria-hidden="true">
+        <circle class="ring-bg" cx="38" cy="38" r="33"></circle>
+        <circle class="ring-fg" id="rest-ring-fg" cx="38" cy="38" r="33"></circle>
+      </svg>
+      <div id="rest-clock" class="rest-clock">1:00</div>
+    </div>
+    <div class="rest-info">
+      <div class="rest-label">REST</div>
+      <div id="rest-next" class="rest-next"></div>
+    </div>
   </div>
   <div class="rest-controls">
     <button type="button" data-timer="minus">−15s</button>
@@ -38,14 +53,21 @@
     <button type="button" data-timer="plus">+15s</button>
     <button type="button" data-timer="skip" class="rest-skip">Skip</button>
   </div>
-  <div class="rest-bar"><div id="rest-bar-fill"></div></div>
 </div>
 
 <nav id="tabbar" aria-label="Main">
-  <button type="button" data-tab="today" class="tab active"><span class="tab-icon">◉</span>Today</button>
-  <button type="button" data-tab="progress" class="tab"><span class="tab-icon">↗</span>Progress</button>
-  <button type="button" data-tab="history" class="tab"><span class="tab-icon">☰</span>History</button>
-  <button type="button" data-tab="settings" class="tab"><span class="tab-icon">⚙</span>Settings</button>
+  <button type="button" data-tab="today" class="tab active">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.2" fill="currentColor" stroke="none"/></svg>
+    Today</button>
+  <button type="button" data-tab="progress" class="tab">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19 L9.5 12.5 L13.5 15.5 L20 6.5"/><path d="M14.5 6.5 H20 V12"/></svg>
+    Progress</button>
+  <button type="button" data-tab="history" class="tab">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 6 H20 M8.5 12 H20 M8.5 18 H20"/><circle cx="4.6" cy="6" r="1.15" fill="currentColor" stroke="none"/><circle cx="4.6" cy="12" r="1.15" fill="currentColor" stroke="none"/><circle cx="4.6" cy="18" r="1.15" fill="currentColor" stroke="none"/></svg>
+    History</button>
+  <button type="button" data-tab="settings" class="tab">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.4"/><path d="M12 3.2v2.6M12 18.2v2.6M3.2 12h2.6M18.2 12h2.6M5.8 5.8l1.8 1.8M16.4 16.4l1.8 1.8M18.2 5.8l-1.8 1.8M7.6 16.4l-1.8 1.8"/></svg>
+    Settings</button>
 </nav>
 
 <div id="modal" class="modal hidden" role="dialog" aria-modal="true">
