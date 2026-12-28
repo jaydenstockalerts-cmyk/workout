@@ -2,7 +2,7 @@
    Cache-first app shell so the app works fully offline after first load.
    Bump CACHE_VERSION on every deploy to ship updates.
    Workout logs live in localStorage and are NEVER touched by updates. */
-const CACHE_VERSION = 'ubw-v5';
+const CACHE_VERSION = 'ubw-v6';
 const APP_SHELL = [
   './',
   './index.html',
@@ -31,8 +31,37 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
+});
+
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
+  const accept = event.request.headers.get('accept') || '';
+  const isNavigation = event.request.mode === 'navigate' || accept.includes('text/html');
+  if (isNavigation) {
+    /* Network-first for the page itself so a new deploy shows up on the
+       next open instead of waiting for a cache-version swap; the cached
+       shell is the offline fallback. no-store skips the HTTP cache too
+       (GitHub Pages sends max-age=600). */
+    event.respondWith(
+      fetch(event.request.url, { cache: 'no-store', credentials: 'same-origin' })
+        .then((response) => {
+          if (response && response.ok) {
+            const copy = response.clone();
+            return caches.open(CACHE_VERSION)
+              .then((cache) => cache.put('./index.html', copy))
+              .then(() => response)
+              .catch(() => response);
+          }
+          return response;
+        })
+        .catch(() => caches.match('./index.html', { ignoreSearch: true })
+          .then((cached) => cached || caches.match(event.request, { ignoreSearch: true })))
+    );
+    return;
+  }
+  /* Static assets: cache-first (versioned cache swaps them on deploy). */
   event.respondWith(
     caches.match(event.request, { ignoreSearch: true }).then((cached) => {
       if (cached) return cached;
