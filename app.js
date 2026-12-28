@@ -5,7 +5,7 @@
    flash are the reliable timer alerts on iPhone. Vibration calls are kept
    for Android/other browsers and fail silently on iOS. */
 
-const APP_VERSION = 'v6'; /* shown in Settings; bump with sw.js CACHE_VERSION */
+const APP_VERSION = 'v7'; /* shown in Settings; bump with sw.js CACHE_VERSION */
 
 /* ================= Exercise catalog ================= */
 const BAND_LEVELS = ['Light', 'Medium', 'Heavy', 'Extra Heavy'];
@@ -650,7 +650,7 @@ function setRowHTML(ex, ei, si, s, isCurrent) {
     '<button data-action="step" data-entry="' + ei + '" data-set="' + si + '" data-field="reps" data-delta="1" aria-label="More reps">+</button></div>' +
     '<button class="check-btn' + (s.done ? ' done' : '') + '" data-action="check" data-entry="' + ei + '" data-set="' + si +
     '" aria-label="' + (s.done ? 'Set done — tap to undo' : 'Mark set done') + '" aria-pressed="' + !!s.done + '">✓</button></div>' +
-    '<div class="rir-row"><span class="rir-label">RIR</span><div class="rir-seg" role="group" aria-label="Reps in reserve">' +
+    '<div class="rir-row"><span class="rir-label">RIR · reps left</span><div class="rir-seg" role="group" aria-label="RIR, reps in reserve — how many more reps you could have done">' +
     [0, 1, 2, '3+'].map((r) => '<button class="rir-btn' + (String(s.rir) === String(r) ? ' sel' : '') +
       '" data-action="rir" data-entry="' + ei + '" data-set="' + si + '" data-rir="' + r + '">' + r + '</button>').join('') +
     '</div></div></div>';
@@ -726,6 +726,7 @@ function historyHTML() {
 function settingsHTML() {
   const s = state.settings;
   let html = '<div class="workout-head"><h2>Settings</h2></div><section class="card"><p class="eyebrow">Workout</p><h2>Preferences</h2>' +
+    '<p class="muted small">RIR = reps in reserve — how many more reps you could have done. 0 means none left; 3+ means plenty in the tank.</p>' +
     '<div class="setting-row"><label>Weight increment (lb)</label>' +
     '<input type="number" id="set-increment" value="' + s.increment + '" min="1" step="1"></div>' +
     '<div class="setting-row"><label>Timer sound</label><button class="toggle' + (s.sound ? ' on' : '') + '" data-action="toggle" data-key="sound">' + (s.sound ? 'ON' : 'OFF') + '</button></div>' +
