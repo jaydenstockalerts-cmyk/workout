@@ -5,6 +5,8 @@
    flash are the reliable timer alerts on iPhone. Vibration calls are kept
    for Android/other browsers and fail silently on iOS. */
 
+const APP_VERSION = 'v3'; /* shown in Settings; bump with sw.js CACHE_VERSION */
+
 /* ================= Exercise catalog ================= */
 const BAND_LEVELS = ['Light', 'Medium', 'Heavy', 'Extra Heavy'];
 const PUSHUP_VARIATIONS = ['Board — chest grip', 'Board — triceps grip', 'Board — shoulder grip',
@@ -724,7 +726,8 @@ function settingsHTML() {
     '<input type="file" id="import-file" accept="application/json,.json" class="hidden">' +
     '<p><button class="secondary-cta danger" data-action="reset">Reset all data</button></p></section>' +
     '<section class="card"><h2>Install</h2><p class="muted">In Safari: <b>Share → Add to Home Screen</b>. ' +
-    'After that it launches full-screen from its own icon and works offline.</p></section>';
+    'After that it launches full-screen from its own icon and works offline.</p>' +
+    '<p class="muted small">Upper Body 2027 · ' + APP_VERSION + '</p></section>';
   return html;
 }
 
@@ -932,8 +935,24 @@ document.getElementById('view').addEventListener('input', (e) => {
 /* ---------- Init ---------- */
 render();
 if ('serviceWorker' in navigator) {
+  /* GitHub Pages caches sw.js for up to 10 min, so check for updates
+     proactively on load and whenever the app comes back to the foreground.
+     When a new worker takes control, reload once so the fresh files show
+     immediately instead of on some later reopen. */
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || reloading) return; /* first install: no reload */
+    reloading = true;
+    window.location.reload();
+  });
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('sw.js').catch(() => { /* offline cache unavailable */ });
+    navigator.serviceWorker.register('sw.js').then((reg) => {
+      reg.update().catch(() => {});
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') reg.update().catch(() => {});
+      });
+    }).catch(() => { /* offline cache unavailable */ });
   });
 }
 }
