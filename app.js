@@ -5,7 +5,7 @@
    flash are the reliable timer alerts on iPhone. Vibration calls are kept
    for Android/other browsers and fail silently on iOS. */
 
-const APP_VERSION = 'v4'; /* shown in Settings; bump with sw.js CACHE_VERSION */
+const APP_VERSION = 'v5'; /* shown in Settings; bump with sw.js CACHE_VERSION */
 
 /* ================= Exercise catalog ================= */
 const BAND_LEVELS = ['Light', 'Medium', 'Heavy', 'Extra Heavy'];
