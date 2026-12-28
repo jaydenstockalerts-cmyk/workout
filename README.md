@@ -10,7 +10,7 @@ HTML/CSS/JS, no build step, no dependencies.
   set and the app moves you up 5 lb next session, back to the bottom of the
   range. Small lifts (lateral raises, rear delts, curls) offer extend-reps /
   add-a-band / take-the-jump choices instead.
-- Fast set logging with big steppers, check-offs, RIR quick-pick, notes,
+- Fast set logging with big steppers, check-offs, notes,
   incline/overhead auto-alternation, last-session comparison.
 - Rest timers that auto-start on set check-off (after the pair on supersets),
   configurable per exercise, with beep + screen flash. Timestamp-based, so
