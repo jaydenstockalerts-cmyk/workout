@@ -1,8 +1,9 @@
 /* Upper Body 2027 service worker.
    Cache-first app shell so the app works fully offline after first load.
-   Bump CACHE_VERSION on every deploy to ship updates.
+   Bump CACHE_VERSION on every deploy, in sync with APP_VERSION in app.js
+   and version.json (the self-healing update check compares those).
    Workout logs live in localStorage and are NEVER touched by updates. */
-const CACHE_VERSION = 'ubw-v10';
+const CACHE_VERSION = 'ubw-v11';
 const APP_SHELL = [
   './',
   './index.html',
@@ -18,7 +19,9 @@ const APP_SHELL = [
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_VERSION)
-      .then((cache) => cache.addAll(APP_SHELL))
+      /* cache:'reload' so a new worker never precaches stale files from
+         the HTTP cache (GitHub Pages sends max-age=600). */
+      .then((cache) => cache.addAll(APP_SHELL.map((u) => new Request(u, { cache: 'reload' }))))
       .then(() => self.skipWaiting())
   );
 });
@@ -37,6 +40,13 @@ self.addEventListener('message', (event) => {
 
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
+  /* version.json is the update ground truth: always network, never cached
+     (the cache-first handler below matches ignoreSearch, which would
+     otherwise pin the first copy forever). */
+  if (new URL(event.request.url).pathname.endsWith('/version.json')) {
+    event.respondWith(fetch(event.request.url, { cache: 'no-store', credentials: 'same-origin' }));
+    return;
+  }
   const accept = event.request.headers.get('accept') || '';
   const isNavigation = event.request.mode === 'navigate' || accept.includes('text/html');
   if (isNavigation) {
