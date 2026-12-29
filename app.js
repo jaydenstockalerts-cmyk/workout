@@ -5,7 +5,7 @@
    flash are the reliable timer alerts on iPhone. Vibration calls are kept
    for Android/other browsers and fail silently on iOS. */
 
-const APP_VERSION = 'v11'; /* shown in Settings; keep in sync with sw.js CACHE_VERSION and version.json */
+const APP_VERSION = 'v12'; /* shown in Settings; keep in sync with sw.js CACHE_VERSION and version.json */
 
 /* ================= Exercise catalog ================= */
 const BAND_LEVELS = ['Light', 'Medium', 'Heavy', 'Extra Heavy'];
@@ -13,47 +13,62 @@ const PUSHUP_VARIATIONS = ['Board — chest grip', 'Board — triceps grip', 'Bo
   'Deficit push-ups', 'Feet-elevated push-ups', 'Deficit + feet-elevated'];
 
 const EXERCISES = [
-  { id:'bench', name:'DB Bench Press', day:'push', sets:3, repLow:6, repHigh:10, startWeight:35,
-    unit:'lb ea', rest:90, demo:'bench', muscles:'Chest · front delts · triceps',
+  { id:'bench', name:'DB Bench Press', day:'push', sets:4, repLow:6, repHigh:10, startWeight:35,
+    unit:'lb ea', rest:30, demo:'bench', muscles:'Chest · front delts · triceps',
     cues:['Feet planted, shoulder blades pinched into the bench.','Lower the dumbbells to chest level with a deep stretch, elbows ~45–75°.','Press up and slightly together; control the way down.'] },
-  { id:'incline', name:'Incline DB Press', day:'push', alt:'overhead', sets:2, repLow:8, repHigh:12, startWeight:30,
-    unit:'lb ea', rest:90, demo:'incline', muscles:'Upper chest · front delts · triceps',
+  { id:'incline', name:'Incline DB Press', day:'push', alt:'overhead', sets:3, repLow:8, repHigh:12, startWeight:30,
+    unit:'lb ea', rest:30, demo:'incline', muscles:'Upper chest · front delts · triceps',
     cues:['Bench at ~30°, not steeper.','Deep stretch at the bottom, wrists stacked over elbows.','Stop a rep or two shy of failure.'] },
-  { id:'overhead', name:'Seated DB Overhead Press', day:'push', alt:'incline', sets:2, repLow:8, repHigh:12, startWeight:25,
-    unit:'lb ea', rest:90, demo:'overhead', muscles:'Shoulders · triceps',
+  { id:'overhead', name:'Seated DB Overhead Press', day:'push', alt:'incline', sets:3, repLow:8, repHigh:12, startWeight:25,
+    unit:'lb ea', rest:30, demo:'overhead', muscles:'Shoulders · triceps',
     cues:['Sit tall, ribs down, glutes squeezed.','Start at ear height, press to lockout overhead.','No leaning back to turn it into an incline press.'] },
+  { id:'chestfly', name:'Band Chest Fly', day:'push', sets:2, repLow:12, repHigh:20, startWeight:0,
+    unit:'band', rest:30, band:true, demo:'chestfly', muscles:'Chest (stretch)',
+    cues:['Anchor the band behind you at chest height, step forward into a split stance.','Slight elbow bend locked in — hug wide, then squeeze hands together in front of your chest.','Chase the deep stretch at the back; slow 2–3s return, ribs down.'] },
   { id:'lateral', name:'DB Lateral Raises', day:'push', sets:3, repLow:12, repHigh:20, startWeight:10,
-    unit:'lb ea', rest:60, small:true, superset:'push-super', demo:'lateral', muscles:'Side delts',
+    unit:'lb ea', rest:30, small:true, superset:'push-super', demo:'lateral', muscles:'Side delts',
     cues:['Slight bend in the elbows, lead with the elbows.','Raise to shoulder height, pinkies slightly up.','Slow 2–3s lowering; no swinging.'] },
   { id:'tricep', name:'DB Overhead Tricep Extension', day:'push', sets:3, repLow:10, repHigh:15, startWeight:25,
-    unit:'one DB', rest:60, superset:'push-super', demo:'tricep', muscles:'Triceps (long head)',
+    unit:'one DB', rest:30, superset:'push-super', demo:'tricep', muscles:'Triceps (long head)',
     cues:['One dumbbell, both hands, elbows pointing forward.','Lower behind your head for a full stretch.','Keep upper arms still; only forearms move.'] },
-  { id:'pushup', name:'Push-Ups', day:'push', sets:1, repLow:1, repHigh:20, startWeight:0,
-    unit:'BW', rest:0, bodyweight:true, demo:'pushup', muscles:'Chest · triceps · shoulders',
-    cues:['One set, stop 1 rep shy of failure.','Full range: chest to board/floor, lock out at top.','Rotate board grips between sessions.'] },
-  { id:'row', name:'Chest-Supported DB Row', day:'pull', sets:3, repLow:8, repHigh:12, startWeight:35,
-    unit:'lb ea', rest:90, demo:'row', muscles:'Mid-back · lats · rear delts · biceps',
+  { id:'pushup', name:'Push-Ups', day:'push', sets:2, repLow:1, repHigh:20, startWeight:0,
+    unit:'BW', rest:30, bodyweight:true, demo:'pushup', muscles:'Chest · triceps · shoulders',
+    cues:['Stop 1 rep shy of failure on each set.','Full range: chest to board/floor, lock out at top.','Rotate board grips between sessions.'] },
+  { id:'bandcrunch', name:'Band Kneeling Crunch', day:'push', sets:2, repLow:10, repHigh:15, startWeight:0,
+    unit:'band', rest:30, band:true, demo:'bandcrunch', muscles:'Abs (loaded spinal flexion)',
+    cues:['Anchor the band high (door/top of rack), kneel facing away, hands by your ears holding the band.','Curl ribs down toward pelvis — round your spine, do not just bow at the hips.','Exhale hard at the bottom, stretch tall at the top; hips stay still.'] },
+  { id:'row', name:'Chest-Supported DB Row', day:'pull', sets:4, repLow:8, repHigh:12, startWeight:35,
+    unit:'lb ea', rest:30, demo:'row', muscles:'Mid-back · lats · rear delts · biceps',
     cues:['Chest glued to the incline bench, feet braced.','Pull elbows back and slightly out, squeeze shoulder blades.','Full stretch at the bottom every rep.'] },
   { id:'pulldown', name:'Kneeling Band Lat Pulldown', day:'pull', sets:3, repLow:10, repHigh:15, startWeight:0,
-    unit:'band', rest:90, band:true, demo:'pulldown', muscles:'Lats · biceps',
+    unit:'band', rest:30, band:true, demo:'pulldown', muscles:'Lats · biceps',
     cues:['Anchor high, kneel tall, slight lean back.','Pull elbows down to your ribs, chest up.','Full stretch overhead at the top of each rep.'] },
-  { id:'rearfly', name:'Chest-Supported Rear Delt Fly', day:'pull', sets:2, repLow:12, repHigh:20, startWeight:10,
-    unit:'lb ea', rest:60, small:true, superset:'pull-super', demo:'rearfly', muscles:'Rear delts · upper back',
+  { id:'straightarm', name:'Straight-Arm Band Pulldown', day:'pull', sets:2, repLow:12, repHigh:20, startWeight:0,
+    unit:'band', rest:30, band:true, demo:'straightarm', muscles:'Lats (stretch)',
+    cues:['Anchor high, step back, hinge slightly with arms long overhead.','Keep elbows nearly straight; sweep hands down to your thighs like closing a car trunk.','Feel the lats stretch at the top; ribs down, no swinging.'] },
+  { id:'rearfly', name:'Chest-Supported Rear Delt Fly', day:'pull', sets:3, repLow:12, repHigh:20, startWeight:10,
+    unit:'lb ea', rest:30, small:true, superset:'pull-super', demo:'rearfly', muscles:'Rear delts · upper back',
     cues:['Chest on incline bench, slight elbow bend.','Open arms wide like a reverse hug.','Light weight, slow lowering, no shrugging.'] },
-  { id:'inclinecurl', name:'Incline DB Curl', day:'pull', sets:2, repLow:8, repHigh:12, startWeight:15,
-    unit:'lb ea', rest:60, small:true, superset:'pull-super', demo:'curl', muscles:'Biceps (long head)',
+  { id:'inclinecurl', name:'Incline DB Curl', day:'pull', sets:3, repLow:8, repHigh:12, startWeight:15,
+    unit:'lb ea', rest:30, small:true, superset:'pull-super', demo:'curl', muscles:'Biceps (long head)',
     cues:['Bench ~45–60°, arms hang behind your torso.','Curl without swinging or drifting elbows forward.','Full stretch at the bottom every rep.'] },
-  { id:'hammer', name:'Hammer Curls', day:'pull', sets:2, repLow:10, repHigh:15, startWeight:20,
-    unit:'lb ea', rest:60, small:true, demo:'hammer', muscles:'Biceps · brachialis · forearms',
+  { id:'hammer', name:'Hammer Curls', day:'pull', sets:3, repLow:10, repHigh:15, startWeight:20,
+    unit:'lb ea', rest:30, small:true, demo:'hammer', muscles:'Biceps · brachialis · forearms',
     cues:['Neutral grip, elbows pinned to your sides.','Curl across slightly toward the opposite shoulder.','Control the lowering; no body English.'] },
-  { id:'core', name:'Core — Band Crunch / Dead Bug', day:'pull', sets:2, repLow:8, repHigh:20, startWeight:0,
-    unit:'reps/sec', rest:45, core:true, demo:'crunch', muscles:'Abs · core stability',
-    cues:['Band crunch: curl ribs toward pelvis, exhale hard.','Dead bug: low back pressed to floor, move slow.','Log reps, or seconds if you hold/brace.'] }
+  { id:'reversecrunch', name:'Reverse Crunch', day:'pull', sets:2, repLow:12, repHigh:20, startWeight:0,
+    unit:'BW', rest:30, repsOnly:true, demo:'reversecrunch', muscles:'Abs (posterior pelvic tilt)',
+    cues:['Lie on your back, knees bent 90°, arms by your sides.','Curl your hips up off the floor by tilting your pelvis — knees come toward your chest, not just legs swinging.','Lower slowly (3s) until hips just touch; once 20s are easy, hold a light DB between your feet.'] }
 ];
 const EX = {};
 EXERCISES.forEach((e) => { EX[e.id] = e; });
-const PUSH_ORDER = ['bench', 'ALT', 'lateral', 'tricep', 'pushup'];
-const PULL_ORDER = ['row', 'pulldown', 'rearfly', 'inclinecurl', 'hammer', 'core'];
+/* Retired Tue/Sat core exercise: kept only so old History/CSV entries with
+   exId 'core' still render. Not in EXERCISES, so it never appears in the
+   program, Progress, or Settings. */
+EX.core = { id:'core', name:'Core — Band Crunch / Dead Bug', day:'pull', sets:2, repLow:8, repHigh:20,
+  startWeight:0, unit:'reps/sec', rest:30, core:true, demo:'crunch', muscles:'Abs · core stability',
+  cues:['Band crunch: curl ribs toward pelvis, exhale hard.','Dead bug: low back pressed to floor, move slow.'] };
+const PUSH_ORDER = ['bench', 'ALT', 'chestfly', 'lateral', 'tricep', 'pushup', 'bandcrunch'];
+const PULL_ORDER = ['row', 'pulldown', 'straightarm', 'rearfly', 'inclinecurl', 'hammer', 'reversecrunch'];
 const DAY_KIND = { 0:'rest', 1:'push', 2:'pull', 3:'push', 4:'pull', 5:'push', 6:'pull' }; // Sun..Sat
 
 /* ================= Progression engine (pure, testable) ================= */
@@ -101,6 +116,12 @@ function computePrefill(ex, sessions, settings, choice) {
     return base;
   }
   if (ex.core) { base.repTarget = ex.repLow; return base; }
+  if (ex.repsOnly) {
+    base.repTarget = ex.repLow;
+    if (hitTop) { base.ready = true;
+      base.suggestion = 'All sets hit ' + top + ' — add a light DB between your feet (or slow the lowering to 3s) and rebuild from ' + ex.repLow + '.'; }
+    return base;
+  }
   if (!hitTop) { base.repTarget = ex.repLow; return base; }
   /* Hit the top of the range on every set. */
   base.ready = true;
@@ -176,7 +197,7 @@ function beatTarget(ex, pre, si) {
   const repsArr = pre.last.reps;
   const lastReps = repsArr[Math.min(si, repsArr.length - 1)] || 0;
   const lastDesc = ex.band ? pre.last.band + ' × ' + lastReps
-    : ex.bodyweight || ex.core ? '× ' + lastReps
+    : ex.bodyweight || ex.core || ex.repsOnly ? '× ' + lastReps
     : pre.last.weight + '×' + lastReps;
   let target;
   if (pre.movedUp) target = ex.repLow;                 /* new weight/band: rebuild from bottom */
@@ -207,6 +228,15 @@ function clampStepValue(field, raw) {
   if (field === 'weight') return Math.min(200, Math.max(0, Math.round(n / 5) * 5));
   return Math.min(300, Math.max(0, Math.round(n))); /* reps / seconds */
 }
+/* One-time v12 migration: Jayden trains with 30s rests, so force every
+   exercise rest to 30 once; the flag makes later manual changes stick. */
+function applyRest30Migration(settings) {
+  if (!settings || settings.rest30Migrated) return false;
+  settings.rest = settings.rest || {};
+  EXERCISES.forEach((e) => { settings.rest[e.id] = 30; });
+  settings.rest30Migrated = true;
+  return true;
+}
 /* ---------- Update version logic (pure, testable) ---------- */
 function versionNum(v) {
   const m = /(\d+)/.exec(String(v == null ? '' : v));
@@ -223,7 +253,7 @@ function shouldAttemptUpdate(server, current, attempted) {
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = { EXERCISES, EX, BAND_LEVELS, PUSHUP_VARIATIONS, extendedTop,
     lastEntryFor, allSetsAtTop, effectiveTop, computePrefill, trendFor, exerciseStats, DAY_KIND,
-    beatTarget, backupNudgeDue, clampStepValue, versionNum, isNewerVersion, shouldAttemptUpdate };
+    beatTarget, backupNudgeDue, clampStepValue, applyRest30Migration, PUSH_ORDER, PULL_ORDER, versionNum, isNewerVersion, shouldAttemptUpdate };
 }
 
 /* ================= Browser app ================= */
@@ -237,7 +267,7 @@ function defaultState() {
   return { schema: SCHEMA_VERSION, sessions: [], active: null, altNext: 'incline',
     choices: {}, notes: {},
     settings: { increment: 5, sound: true, vibrate: true, keepAwake: true,
-      lastExportAt: null, backupSnoozedUntil: 0, chartMetric: 'volume', rest, startWeights,
+      lastExportAt: null, backupSnoozedUntil: 0, chartMetric: 'volume', rest30Migrated: true, rest, startWeights,
       bandLevel: 'Medium', pushupVariation: PUSHUP_VARIATIONS[0] } };
 }
 function migrate(state) {
@@ -248,8 +278,10 @@ function migrate(state) {
   state.sessions = Array.isArray(state.sessions) ? state.sessions : [];
   state.choices = state.choices || {}; state.notes = state.notes || {};
   state.altNext = state.altNext === 'overhead' ? 'overhead' : 'incline';
+  const hadRest30 = !!(state.settings && state.settings.rest30Migrated);
   state.settings = Object.assign({}, d.settings, state.settings || {});
   state.settings.rest = Object.assign({}, d.settings.rest, state.settings.rest || {});
+  if (!hadRest30) { state.settings.rest30Migrated = false; applyRest30Migration(state.settings); }
   state.settings.startWeights = Object.assign({}, d.settings.startWeights, state.settings.startWeights || {});
   return state;
 }
@@ -321,14 +353,9 @@ function streak() {
 }
 
 /* ---------- Session building ---------- */
-function orderFor(kind, altId, dateObj) {
+function orderFor(kind, altId) {
   const order = kind === 'push' ? PUSH_ORDER : PULL_ORDER;
-  return order.map((id) => id === 'ALT' ? altId : id)
-    .filter((id) => {
-      if (id !== 'core') return true;
-      const dow = (dateObj || new Date()).getDay();
-      return dow === 2 || dow === 6; // Tue + Sat only
-    });
+  return order.map((id) => id === 'ALT' ? altId : id);
 }
 function buildSession(kind) {
   const altId = state.altNext;
@@ -581,6 +608,31 @@ function demoSVG(kind) {
         '<path d="M150 136 l-34 -4 l-8 -26" fill="none" stroke="' + dim + '" stroke-width="7" stroke-linecap="round"/>' +
         '<g><animateTransform attributeName="transform" type="rotate" values="0 112 132;-26 112 132;0 112 132" dur="1.6s" repeatCount="indefinite"/>' +
         torso(112, 132, 66, 118) + head(54, 114) + arm(76, 120, 30, 120, 120, false) + '</g>'; break;
+    case 'chestfly':
+      body = '<line x1="18" y1="30" x2="18" y2="150" stroke="' + dim + '" stroke-width="6" stroke-linecap="round"/>' +
+        '<line x1="18" y1="66" x2="86" y2="66" stroke="' + acc + '" stroke-width="4"/>' +
+        head(104, 44) + torso(104, 56, 104, 112) +
+        '<path d="M104 112 l-20 34 M104 112 l24 26 l4 20" fill="none" stroke="' + dim + '" stroke-width="7" stroke-linecap="round"/>' +
+        arm(104, 64, 46, 78, 8, false) + arm(104, 64, 46, -78, -8, false); break;
+    case 'straightarm':
+      body = '<line x1="110" y1="6" x2="110" y2="26" stroke="' + acc + '" stroke-width="5"/>' +
+        '<line x1="86" y1="26" x2="134" y2="26" stroke="' + acc + '" stroke-width="4"/>' +
+        head(110, 72) + torso(110, 84, 110, 124) +
+        '<path d="M110 124 l-18 32 M110 124 l18 32" stroke="' + dim + '" stroke-width="7" stroke-linecap="round" fill="none"/>' +
+        arm(110, 90, 48, 172, 96, false) + arm(110, 90, 48, 188, 264, false); break;
+    case 'bandcrunch':
+      body = '<line x1="196" y1="10" x2="196" y2="70" stroke="' + dim + '" stroke-width="6" stroke-linecap="round"/>' +
+        '<line x1="196" y1="34" x2="128" y2="52" stroke="' + acc + '" stroke-width="4"/>' +
+        '<line x1="20" y1="148" x2="205" y2="148" stroke="' + dim + '" stroke-width="5" stroke-linecap="round"/>' +
+        '<path d="M104 146 l-4 -34 M104 146 l30 0" fill="none" stroke="' + dim + '" stroke-width="7" stroke-linecap="round"/>' +
+        '<g><animateTransform attributeName="transform" type="rotate" values="0 102 112;34 102 112;0 102 112" dur="1.6s" repeatCount="indefinite"/>' +
+        torso(102, 112, 104, 62) + head(106, 50) + arm(104, 70, 30, 150, 150, false) + '</g>'; break;
+    case 'reversecrunch':
+      body = '<line x1="20" y1="140" x2="205" y2="140" stroke="' + dim + '" stroke-width="5" stroke-linecap="round"/>' +
+        head(46, 128) + torso(58, 132, 112, 134) +
+        '<line x1="66" y1="134" x2="92" y2="138" stroke="' + skin + '" stroke-width="6" stroke-linecap="round"/>' +
+        '<g><animateTransform attributeName="transform" type="rotate" values="0 112 134;-38 112 134;0 112 134" dur="1.6s" repeatCount="indefinite"/>' +
+        '<path d="M112 134 l34 -22 l6 24" fill="none" stroke="' + dim + '" stroke-width="7" stroke-linecap="round"/></g>'; break;
     default:
       body = head(110, 40) + torso(110, 52, 110, 108) + legs(110, 108) + arm(110, 60, 40, 0, 60, true);
   }
@@ -636,9 +688,8 @@ function todayHTML() {
     cta = '<p class="eyebrow">' + (doneToday ? 'Completed today' : 'Today\'s workout') + '</p><h2>' +
       (kind === 'push' ? 'Push day' : 'Pull day') + (doneToday ? ' ✓' : '') + '</h2>' +
       '<p class="plan-line">' + (kind === 'push'
-        ? 'Bench · ' + (state.altNext === 'incline' ? 'Incline press' : 'Overhead press') + ' · lateral/tricep superset · push-ups'
-        : 'Rows · band pulldown · rear delt/curl superset · hammer curls' +
-          ((now.getDay() === 2 || now.getDay() === 6) ? ' · core' : '')) + '</p>' +
+        ? 'Bench · ' + (state.altNext === 'incline' ? 'Incline press' : 'Overhead press') + ' · band fly · lateral/tricep superset · push-ups · band crunch finisher'
+        : 'Rows · band pulldown · straight-arm pulldown · rear delt/curl superset · hammer curls · reverse crunch finisher') + '</p>' +
       '<button class="big-cta" data-action="view" data-kind="' + kind + '">' +
       (doneToday ? 'View today\'s workout again' : 'View today\'s workout') + '</button>' +
       '<p style="margin-top:10px"><button class="secondary-cta" data-action="view" data-kind="' +
@@ -665,6 +716,7 @@ function lastLineHTML(ex, pre) {
   const trendHtml = trend === 'up' ? ' <span class="trend-up">▲ improving</span>'
     : trend === 'down' ? ' <span class="trend-flat">▼ down last time</span>' : ' <span class="trend-flat">● steady</span>';
   const desc = ex.band ? pre.last.band + ' band × ' + pre.last.reps.join('/')
+    : ex.repsOnly ? '× ' + pre.last.reps.join('/')
     : ex.bodyweight ? pre.last.variation + ' × ' + pre.last.reps.join('/')
     : pre.last.weight + ' ' + ex.unit + ' × ' + pre.last.reps.join('/');
   return '<div class="info-strip"><span>↺</span><span>Last time: <b>' + esc(desc) + '</b></span>' + trendHtml + '</div>';
@@ -719,7 +771,7 @@ function workoutHTML() {
         '</select></div>';
     }
     html += '<div class="set-cols"><span>Set</span><span>' +
-      (ex.band ? 'Band' : ex.bodyweight ? 'Type' : ex.core ? 'Mode' : 'Weight') +
+      (ex.band ? 'Band' : ex.bodyweight ? 'Type' : ex.core ? 'Mode' : ex.repsOnly ? 'Load' : 'Weight') +
       '</span><span>Reps</span><span>Done</span></div>';
     const currentSet = en.sets.findIndex((x) => !x.done);
     en.sets.forEach((s, si) => { html += setRowHTML(ex, ei, si, s, si === currentSet, pre); });
@@ -745,8 +797,8 @@ function workoutHTML() {
   return html;
 }
 function setRowHTML(ex, ei, si, s, isCurrent, pre) {
-  const weightStepper = (ex.band || ex.bodyweight || ex.core)
-    ? '<div class="stepper solo"><div class="val"><b>' + (ex.band ? '🎗' : ex.bodyweight ? 'BW' : '—') + '</b><span>' + esc(ex.unit) + '</span></div></div>'
+  const weightStepper = (ex.band || ex.bodyweight || ex.core || ex.repsOnly || ex.repsOnly)
+    ? '<div class="stepper solo"><div class="val"><b>' + (ex.band ? '🎗' : (ex.bodyweight || ex.repsOnly) ? 'BW' : '—') + '</b><span>' + esc(ex.unit) + '</span></div></div>'
     : '<div class="stepper"><button data-action="step" data-entry="' + ei + '" data-set="' + si + '" data-field="weight" data-delta="-5" aria-label="Less weight">−</button>' +
       '<button type="button" class="val" data-action="edit-value" data-entry="' + ei + '" data-set="' + si + '" data-field="weight" aria-label="Type weight"><b>' + s.weight + '</b><span>' + esc(ex.unit) + '</span></button>' +
       '<button data-action="step" data-entry="' + ei + '" data-set="' + si + '" data-field="weight" data-delta="5" aria-label="More weight">+</button></div>';
@@ -806,26 +858,26 @@ function progressHTML() {
     CHART_METRICS.map((m) => '<button data-action="chart-metric" data-metric="' + m.id + '"' +
       ((state.settings.chartMetric || 'volume') === m.id ? ' class="on" aria-pressed="true"' : ' aria-pressed="false"') +
       '>' + m.label + '</button>').join('') + '</div>' +
-    '<p class="muted small metric-note">Volume = weight × reps summed over the session, so rep progress at the same weight shows up. Band / bodyweight / core always chart total reps.</p></section>';
+    '<p class="muted small metric-note">Volume = weight × reps summed over the session, so rep progress at the same weight shows up. Band / bodyweight / abs always chart total reps.</p></section>';
   EXERCISES.forEach((ex) => {
     const st = exerciseStats(ex, state.sessions, state.settings, state.choices[ex.id]);
     html += '<section class="card progress-ex"><div class="ex-head"><div class="ex-titles"><h3 class="ex-name">' + esc(ex.name) + '</h3>' +
       '<div class="ex-meta">' + esc(ex.muscles) + '</div></div>' +
       '<button class="demo-btn" data-action="demo" data-ex="' + ex.id + '" aria-label="Show demo for ' + esc(ex.name) + '"><span class="play">▶</span>Demo</button></div>';
     if (st.ready) html += '<div class="badge-row"><span class="badge badge-ready">READY TO MOVE UP</span></div>';
-    if (!st.count) { html += '<p class="muted">Not logged yet — start ' + ex.startWeight + ' ' + esc(ex.unit) + '.</p></section>'; return; }
-    html += '<div class="kv"><span>Top weight PR</span><b>' + (ex.band || ex.bodyweight || ex.core ? '—' : st.prWeight + ' ' + esc(ex.unit)) + '</b></div>' +
+    if (!st.count) { html += '<p class="muted">Not logged yet' + (ex.startWeight ? ' — start ' + ex.startWeight + ' ' + esc(ex.unit) : ex.band ? ' — start with a band that leaves 1–3 reps in the tank' : '') + '.</p></section>'; return; }
+    html += '<div class="kv"><span>Top weight PR</span><b>' + (ex.band || ex.bodyweight || ex.core || ex.repsOnly ? '—' : st.prWeight + ' ' + esc(ex.unit)) + '</b></div>' +
       '<div class="kv"><span>Best set</span><b>' + st.prReps + ' reps</b></div>' +
       '<div class="kv"><span>Best session volume</span><b>' + st.bestVolume.toLocaleString() + ' lb·reps</b></div>' +
       '<div class="kv"><span>Sessions</span><b>' + st.count + '</b></div>' +
-      '<div class="kv"><span>Next target</span><b>' + (ex.band ? st.prefill.band + ' band' : ex.bodyweight ? esc(st.prefill.variation) : st.prefill.weight + ' ' + esc(ex.unit)) +
+      '<div class="kv"><span>Next target</span><b>' + (ex.band ? st.prefill.band + ' band' : ex.repsOnly ? 'BW' : ex.bodyweight ? esc(st.prefill.variation) : st.prefill.weight + ' ' + esc(ex.unit)) +
       ' × ' + st.prefill.repTarget + '+ reps</b></div>' +
       chartSVG(st.points,
-        (ex.band || ex.bodyweight || ex.core) ? 'totalReps'
+        (ex.band || ex.bodyweight || ex.core || ex.repsOnly) ? 'totalReps'
           : (CHART_METRICS.find((m) => m.id === (state.settings.chartMetric || 'volume')) || CHART_METRICS[0]).key,
-        (ex.band || ex.bodyweight || ex.core) ? 'TOTAL REPS / SESSION'
+        (ex.band || ex.bodyweight || ex.core || ex.repsOnly) ? 'TOTAL REPS / SESSION'
           : (CHART_METRICS.find((m) => m.id === (state.settings.chartMetric || 'volume')) || CHART_METRICS[0]).chartLabel,
-        (ex.band || ex.bodyweight || ex.core) ? 'reps'
+        (ex.band || ex.bodyweight || ex.core || ex.repsOnly) ? 'reps'
           : (CHART_METRICS.find((m) => m.id === (state.settings.chartMetric || 'volume')) || CHART_METRICS[0]).unit) + '</section>';
   });
   return html;
