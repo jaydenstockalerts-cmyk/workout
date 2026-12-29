@@ -5,7 +5,7 @@
    flash are the reliable timer alerts on iPhone. Vibration calls are kept
    for Android/other browsers and fail silently on iOS. */
 
-const APP_VERSION = 'v16'; /* shown in Settings; keep in sync with sw.js CACHE_VERSION and version.json */
+const APP_VERSION = 'v17'; /* shown in Settings; keep in sync with sw.js CACHE_VERSION and version.json */
 
 /* ================= Exercise catalog ================= */
 const BAND_LEVELS = ['Light', 'Medium', 'Heavy', 'Extra Heavy'];
@@ -562,119 +562,158 @@ document.querySelectorAll('[data-timer]').forEach((btn) => {
   });
 });
 
-/* ---------- Animated SVG demos (inline, no external GIFs) ---------- */
+/* ---------- Animated SVG demos (inline, no external GIFs) ----------
+   Hand-drawn stick figures with articulated two-segment arms (shoulder +
+   elbow). Angles are degrees from "arm hanging straight down", positive
+   rotating toward the left of the screen. Each loop holds briefly at both
+   ends (stretch / contraction) so the positions read at phone size. */
 function demoSVG(kind) {
-  const skin = '#f2f5f9', acc = '#ffb020', bench = '#4da3ff', dim = '#5a6b80';
-  const db = (x, y) => '<g><rect x="' + (x - 3) + '" y="' + (y - 11) + '" width="6" height="22" rx="2" fill="' + acc + '"/>' +
-    '<rect x="' + (x - 11) + '" y="' + (y - 8) + '" width="5" height="16" rx="2" fill="' + acc + '"/>' +
-    '<rect x="' + (x + 6) + '" y="' + (y - 8) + '" width="5" height="16" rx="2" fill="' + acc + '"/></g>';
-  const arm = (x, y, len, from, to, withDb) =>
-    '<g><animateTransform attributeName="transform" type="rotate" values="' + from + ' ' + x + ' ' + y + ';' +
-    to + ' ' + x + ' ' + y + ';' + from + ' ' + x + ' ' + y + '" dur="1.6s" repeatCount="indefinite"/>' +
-    '<line x1="' + x + '" y1="' + y + '" x2="' + x + '" y2="' + (y + len) + '" stroke="' + skin + '" stroke-width="7" stroke-linecap="round"/>' +
-    (withDb ? db(x, y + len + 4) : '') + '</g>';
-  const head = (x, y) => '<circle cx="' + x + '" cy="' + y + '" r="11" fill="none" stroke="' + skin + '" stroke-width="5"/>';
-  const torso = (x1, y1, x2, y2) => '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
-    '" stroke="' + skin + '" stroke-width="8" stroke-linecap="round"/>';
-  const legs = (x, y) => '<path d="M' + x + ' ' + y + ' l-6 34 l14 22 M' + x + ' ' + y + ' l14 30 l16 18" fill="none" stroke="' + dim + '" stroke-width="7" stroke-linecap="round"/>';
-  const benchShape = (x, y, w, tilt) => '<g transform="rotate(' + (tilt || 0) + ' ' + x + ' ' + y + ')">' +
-    '<rect x="' + (x - w / 2) + '" y="' + y + '" width="' + w + '" height="9" rx="4" fill="' + bench + '"/>' +
-    '<line x1="' + (x - w / 2 + 12) + '" y1="' + (y + 9) + '" x2="' + (x - w / 2 + 12) + '" y2="' + (y + 42) + '" stroke="' + dim + '" stroke-width="6"/>' +
-    '<line x1="' + (x + w / 2 - 12) + '" y1="' + (y + 9) + '" x2="' + (x + w / 2 - 12) + '" y2="' + (y + 42) + '" stroke="' + dim + '" stroke-width="6"/></g>';
+  const skin = '#f2f5f9', acc = '#ffb020', benchC = '#4da3ff', dim = '#66788f', far = '#8fa3ba';
+  const KT = '0;0.14;0.5;0.64;1', DUR = '2.8s';
+  const hold = (a, b) => a + ';' + a + ';' + b + ';' + b + ';' + a;
+  const rotA = (cx, cy, a, b) => '<animateTransform attributeName="transform" type="rotate" values="' +
+    hold(a + ' ' + cx + ' ' + cy, b + ' ' + cx + ' ' + cy) + '" keyTimes="' + KT +
+    '" dur="' + DUR + '" repeatCount="indefinite"/>';
+  const trA = (x1, y1, x2, y2) => '<animateTransform attributeName="transform" type="translate" values="' +
+    hold(x1 + ' ' + y1, x2 + ' ' + y2) + '" keyTimes="' + KT +
+    '" dur="' + DUR + '" repeatCount="indefinite"/>';
+  const numA = (attr, a, b) => '<animate attributeName="' + attr + '" values="' + hold(a, b) +
+    '" keyTimes="' + KT + '" dur="' + DUR + '" repeatCount="indefinite"/>';
+  const seg = (x1, y1, x2, y2, c, w) => '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 +
+    '" stroke="' + (c || skin) + '" stroke-width="' + (w || 7) + '" stroke-linecap="round"/>';
+  const path = (d, c, w) => '<path d="' + d + '" fill="none" stroke="' + (c || dim) +
+    '" stroke-width="' + (w || 7) + '" stroke-linecap="round" stroke-linejoin="round"/>';
+  const head = (x, y) => '<circle cx="' + x + '" cy="' + y + '" r="10.5" fill="#141a23" stroke="' +
+    skin + '" stroke-width="4.5"/>';
+  const joint = (x, y, c) => '<circle cx="' + x + '" cy="' + y + '" r="4" fill="' + (c || skin) + '"/>';
+  const db = (x, y) => '<g><rect x="' + (x - 9) + '" y="' + (y - 2.5) + '" width="18" height="5" rx="2" fill="' + acc + '"/>' +
+    '<rect x="' + (x - 15) + '" y="' + (y - 10) + '" width="6" height="20" rx="2.5" fill="' + acc + '"/>' +
+    '<rect x="' + (x + 9) + '" y="' + (y - 10) + '" width="6" height="20" rx="2.5" fill="' + acc + '"/></g>';
+  /* Two-segment arm: shoulder at (sx,sy), upper/forearm lengths ul/fl,
+     shoulder angle sa->sb, elbow bend (relative) ea->eb. */
+  const limb = (sx, sy, ul, fl, sa, sb, ea, eb, o) => {
+    o = o || {};
+    const c = o.far ? far : skin, w = o.far ? 6 : 7;
+    return '<g>' + rotA(sx, sy, sa, sb) + seg(sx, sy, sx, sy + ul, c, w) +
+      '<g>' + rotA(sx, sy + ul, ea, eb) + seg(sx, sy + ul, sx, sy + ul + fl, c, w) +
+      (o.db ? db(sx, sy + ul + fl + 2) : '') + '</g></g>';
+  };
+  const floor = seg(14, 150, 208, 150, dim, 4);
+  /* Bench pad from (x1,y1) to (x2,y2) with legs down to the floor. */
+  const benchPad = (x1, y1, x2, y2) => seg(x1, y1, x2, y2, benchC, 9) +
+    seg(x1 + 14, y1 + (y2 - y1) * 0.12 + 4, x1 + 14, 150, dim, 6) +
+    seg(x2 - 14, y2 - (y2 - y1) * 0.12 + 4, x2 - 14, 150, dim, 6);
+  /* Lying-on-flat-bench body shared by bench press / pullover. */
+  const lying = () => floor + benchPad(34, 106, 168, 106) +
+    path('M144 98 l26 16 l0 34', dim) + path('M138 100 l24 16 l2 32', far, 6) +
+    seg(76, 97, 144, 98, skin, 9) + head(54, 95);
   let body = '';
   switch (kind) {
-    case 'bench':
-      body = benchShape(110, 96, 130) + head(58, 82) + torso(70, 88, 150, 90) +
-        '<path d="M150 90 l18 26 l4 30" fill="none" stroke="' + dim + '" stroke-width="7" stroke-linecap="round"/>' +
-        arm(92, 86, 40, 150, 195, true); break;
-    case 'incline':
-      body = benchShape(105, 100, 125, -28) + head(66, 58) + torso(76, 66, 138, 104) +
-        '<path d="M138 104 l24 18 l2 28" fill="none" stroke="' + dim + '" stroke-width="7" stroke-linecap="round"/>' +
-        arm(92, 76, 38, 140, 190, true); break;
-    case 'overhead':
-      body = benchShape(110, 118, 80) + head(110, 44) + torso(110, 56, 110, 112) +
-        '<path d="M110 112 l-26 18 l0 26 M110 112 l26 18 l0 26" fill="none" stroke="' + dim + '" stroke-width="7" stroke-linecap="round"/>' +
-        arm(110, 64, 38, 215, 180, true) + arm(110, 64, 38, 145, 180, true); break;
-    case 'lateral':
-      body = head(110, 36) + torso(110, 48, 110, 104) + legs(110, 104) +
-        arm(110, 56, 42, 12, 82, true) + arm(110, 56, 42, -12, -82, true); break;
-    case 'tricep':
-      body = head(110, 44) + torso(110, 56, 110, 112) + legs(110, 112) +
-        '<line x1="110" y1="62" x2="110" y2="26" stroke="' + skin + '" stroke-width="7" stroke-linecap="round"/>' +
-        arm(110, 26, 34, 55, 8, true); break;
-    case 'pushup':
-      body = '<g><animateTransform attributeName="transform" type="translate" values="0 0;0 12;0 0" dur="1.6s" repeatCount="indefinite"/>' +
-        head(52, 78) + torso(64, 84, 158, 104) +
-        '<path d="M158 104 l34 16" stroke="' + dim + '" stroke-width="7" stroke-linecap="round"/></g>' +
-        '<line x1="70" y1="88" x2="70" y2="132" stroke="' + skin + '" stroke-width="7" stroke-linecap="round"/>' +
-        '<line x1="20" y1="136" x2="205" y2="136" stroke="' + dim + '" stroke-width="5" stroke-linecap="round"/>'; break;
-    case 'row':
-      body = benchShape(105, 100, 125, -28) + head(64, 52) + torso(74, 60, 140, 102) +
-        '<path d="M140 102 l24 20 l2 28" fill="none" stroke="' + dim + '" stroke-width="7" stroke-linecap="round"/>' +
-        arm(94, 74, 42, -18, 38, true); break;
-    case 'pulldown':
-      body = '<line x1="110" y1="8" x2="110" y2="30" stroke="' + acc + '" stroke-width="5"/>' +
-        head(110, 66) + torso(110, 78, 110, 122) +
-        '<path d="M110 122 l-22 24 M110 122 l22 24" stroke="' + dim + '" stroke-width="7" stroke-linecap="round" fill="none"/>' +
-        arm(110, 84, 44, 168, 205, false) + arm(110, 84, 44, 192, 155, false); break;
-    case 'rearfly':
-      body = benchShape(105, 100, 125, -28) + head(64, 52) + torso(74, 60, 140, 102) +
-        '<path d="M140 102 l24 20 l2 28" fill="none" stroke="' + dim + '" stroke-width="7" stroke-linecap="round"/>' +
-        arm(94, 74, 40, -6, -72, true); break;
-    case 'curl': case 'hammer':
-      body = benchShape(96, 104, 110, -38) + head(74, 50) + torso(82, 58, 116, 112) +
-        '<path d="M116 112 l28 16 l2 26" fill="none" stroke="' + dim + '" stroke-width="7" stroke-linecap="round"/>' +
-        arm(92, 68, 40, 18, 128, true); break;
-    case 'crunch':
-      body = '<line x1="20" y1="140" x2="205" y2="140" stroke="' + dim + '" stroke-width="5" stroke-linecap="round"/>' +
-        '<path d="M150 136 l-34 -4 l-8 -26" fill="none" stroke="' + dim + '" stroke-width="7" stroke-linecap="round"/>' +
-        '<g><animateTransform attributeName="transform" type="rotate" values="0 112 132;-26 112 132;0 112 132" dur="1.6s" repeatCount="indefinite"/>' +
-        torso(112, 132, 66, 118) + head(54, 114) + arm(76, 120, 30, 120, 120, false) + '</g>'; break;
-    case 'chestfly':
-      body = '<line x1="18" y1="30" x2="18" y2="150" stroke="' + dim + '" stroke-width="6" stroke-linecap="round"/>' +
-        '<line x1="18" y1="66" x2="86" y2="66" stroke="' + acc + '" stroke-width="4"/>' +
-        head(104, 44) + torso(104, 56, 104, 112) +
-        '<path d="M104 112 l-20 34 M104 112 l24 26 l4 20" fill="none" stroke="' + dim + '" stroke-width="7" stroke-linecap="round"/>' +
-        arm(104, 64, 46, 78, 8, false) + arm(104, 64, 46, -78, -8, false); break;
-    case 'straightarm':
-      body = '<line x1="110" y1="6" x2="110" y2="26" stroke="' + acc + '" stroke-width="5"/>' +
-        '<line x1="86" y1="26" x2="134" y2="26" stroke="' + acc + '" stroke-width="4"/>' +
-        head(110, 72) + torso(110, 84, 110, 124) +
-        '<path d="M110 124 l-18 32 M110 124 l18 32" stroke="' + dim + '" stroke-width="7" stroke-linecap="round" fill="none"/>' +
-        arm(110, 90, 48, 172, 96, false) + arm(110, 90, 48, 188, 264, false); break;
-    case 'bandcrunch':
-      body = '<line x1="196" y1="10" x2="196" y2="70" stroke="' + dim + '" stroke-width="6" stroke-linecap="round"/>' +
-        '<line x1="196" y1="34" x2="128" y2="52" stroke="' + acc + '" stroke-width="4"/>' +
-        '<line x1="20" y1="148" x2="205" y2="148" stroke="' + dim + '" stroke-width="5" stroke-linecap="round"/>' +
-        '<path d="M104 146 l-4 -34 M104 146 l30 0" fill="none" stroke="' + dim + '" stroke-width="7" stroke-linecap="round"/>' +
-        '<g><animateTransform attributeName="transform" type="rotate" values="0 102 112;34 102 112;0 102 112" dur="1.6s" repeatCount="indefinite"/>' +
-        torso(102, 112, 104, 62) + head(106, 50) + arm(104, 70, 30, 150, 150, false) + '</g>'; break;
-    case 'reversecrunch':
-      body = '<line x1="20" y1="140" x2="205" y2="140" stroke="' + dim + '" stroke-width="5" stroke-linecap="round"/>' +
-        head(46, 128) + torso(58, 132, 112, 134) +
-        '<line x1="66" y1="134" x2="92" y2="138" stroke="' + skin + '" stroke-width="6" stroke-linecap="round"/>' +
-        '<g><animateTransform attributeName="transform" type="rotate" values="0 112 134;-38 112 134;0 112 134" dur="1.6s" repeatCount="indefinite"/>' +
-        '<path d="M112 134 l34 -22 l6 24" fill="none" stroke="' + dim + '" stroke-width="7" stroke-linecap="round"/></g>'; break;
-    case 'dbfly':
-      body = benchShape(110, 96, 130) + head(58, 82) + torso(70, 88, 150, 90) +
-        '<path d="M150 90 l18 26 l4 30" fill="none" stroke="' + dim + '" stroke-width="7" stroke-linecap="round"/>' +
-        arm(92, 86, 42, 185, 95, true); break;
-    case 'pullover':
-      body = benchShape(110, 96, 130) + head(58, 82) + torso(70, 88, 150, 90) +
-        '<path d="M150 90 l18 26 l4 30" fill="none" stroke="' + dim + '" stroke-width="7" stroke-linecap="round"/>' +
-        arm(92, 86, 44, 150, 235, true); break;
-    case 'onearmrow':
-      body = benchShape(96, 104, 120) + head(56, 66) + torso(68, 72, 140, 92) +
-        '<path d="M96 92 l-2 30 M140 92 l22 34" fill="none" stroke="' + dim + '" stroke-width="7" stroke-linecap="round"/>' +
-        '<line x1="78" y1="76" x2="82" y2="102" stroke="' + skin + '" stroke-width="7" stroke-linecap="round"/>' +
-        arm(104, 80, 40, -14, 44, true); break;
-    case 'weightedcrunch':
-      body = '<line x1="20" y1="140" x2="205" y2="140" stroke="' + dim + '" stroke-width="5" stroke-linecap="round"/>' +
-        '<path d="M150 136 l-34 -4 l-8 -26" fill="none" stroke="' + dim + '" stroke-width="7" stroke-linecap="round"/>' +
-        '<g><animateTransform attributeName="transform" type="rotate" values="0 112 132;-26 112 132;0 112 132" dur="1.6s" repeatCount="indefinite"/>' +
-        torso(112, 132, 66, 118) + head(54, 114) + arm(76, 120, 26, 105, 105, true) + '</g>'; break;
-    default:
-      body = head(110, 40) + torso(110, 52, 110, 108) + legs(110, 108) + arm(110, 60, 40, 0, 60, true);
+    case 'bench': /* side view: DBs lower to chest, press up over shoulders */
+      body = lying() +
+        limb(100, 99, 15, 25, 40, 172, 132, 6, { db: true, far: true }) +
+        limb(92, 96, 15, 25, 40, 172, 132, 6, { db: true }) + joint(92, 96); break;
+    case 'pullover': /* side view: arc from over chest to behind head */
+      body = lying() +
+        limb(88, 99, 26, 25, 176, 124, -10, -14, { far: true }) +
+        limb(84, 96, 26, 25, 176, 124, -10, -14, { db: true }) + joint(84, 96); break;
+    case 'incline': /* side view on a ~30° bench, head end raised (left) */
+      body = floor + benchPad(46, 70, 156, 122) +
+        path('M140 110 l28 14 l2 26', dim) + path('M134 114 l26 13 l3 23', far, 6) +
+        seg(92, 84, 140, 110, skin, 9) + head(68, 68) +
+        limb(108, 92, 17, 24, 48, 154, 116, 8, { db: true, far: true }) +
+        limb(100, 88, 17, 24, 48, 154, 116, 8, { db: true }) + joint(100, 88); break;
+    case 'overhead': /* front view, seated: DBs at ear height -> overhead */
+      body = floor + benchPad(66, 124, 154, 124) +
+        path('M104 116 l-24 10 l-2 24 M116 116 l24 10 l2 24', dim) +
+        seg(110, 64, 110, 116, skin, 9) + head(110, 46) +
+        limb(90, 68, 24, 23, 58, 168, 116, 8, { db: true }) +
+        limb(130, 68, 24, 23, -58, -168, -116, -8, { db: true }) +
+        joint(90, 68) + joint(130, 68); break;
+    case 'chestfly': /* side view facing right; band anchored behind (left) */
+      body = floor +
+        seg(26, 34, 26, 150, dim, 7) + joint(26, 62, acc) +
+        '<line x1="26" y1="62" x2="72" y2="70" stroke="' + acc + '" stroke-width="4" stroke-linecap="round">' +
+          numA('x2', 78, 168) + numA('y2', 88, 66) + '</line>' +
+        '<line x1="26" y1="62" x2="78" y2="76" stroke="' + acc + '" stroke-width="3" stroke-linecap="round" opacity="0.55">' +
+          numA('x2', 86, 164) + numA('y2', 92, 74) + '</line>' +
+        path('M122 108 l-18 42 M122 108 l22 26 l6 16', dim) +
+        seg(122, 62, 122, 108, skin, 9) + head(124, 42) +
+        limb(128, 68, 25, 25, 60, -82, 10, -6, { far: true }) +
+        limb(120, 64, 25, 25, 60, -82, 10, -6, {}) + joint(120, 64); break;
+    case 'lateral': /* front view: raise out to shoulder height */
+      body = floor +
+        path('M106 106 l-16 44 M114 106 l16 44', dim) +
+        seg(110, 56, 110, 106, skin, 9) + head(110, 38) +
+        limb(92, 60, 25, 24, 10, 84, 6, 8, { db: true }) +
+        limb(128, 60, 25, 24, -10, -84, -6, -8, { db: true }) +
+        joint(92, 60) + joint(128, 60); break;
+    case 'tricep': /* side view facing left: forearm folds behind head, extends up */
+      body = floor +
+        path('M108 108 l-12 42 M112 108 l16 42', dim) +
+        seg(110, 60, 110, 108, skin, 9) + head(104, 42) +
+        limb(118, 66, 24, 23, 172, 172, 128, 4, { far: true }) +
+        limb(110, 64, 24, 23, 172, 172, 128, 4, { db: true }) + joint(110, 62); break;
+    case 'pushup': /* side view: straight body lowers, elbows bend back */
+      body = floor +
+        '<g>' + rotA(190, 146, 0, -4.5) +
+          path('M150 112 l40 34', dim) +
+          seg(70, 94, 150, 112, skin, 9) + head(54, 88) + '</g>' +
+        '<g>' + trA(0, 0, -3, 11) +
+          limb(70, 94, 24, 24, 2, 38, -4, -76, {}) + '</g>' +
+        joint(66, 146, dim); break;
+    case 'weightedcrunch': /* side view: shoulders curl up, DB held on chest */
+      body = floor +
+        path('M122 134 l26 -24 l14 36', dim) + path('M118 136 l24 -22 l13 32', far, 6) +
+        '<g>' + rotA(122, 134, 0, 27) +
+          seg(122, 134, 84, 128, skin, 9) + head(68, 124) +
+          seg(88, 127, 96, 116, skin, 6) + db(98, 112) + '</g>'; break;
+    case 'row': /* chest-supported on incline bench, prone, head end raised */
+      body = floor + benchPad(50, 76, 158, 120) +
+        path('M140 104 l28 18 l2 28', dim) + path('M134 108 l26 16 l3 26', far, 6) +
+        seg(86, 70, 140, 104, skin, 9) + head(72, 60) +
+        limb(94, 78, 25, 24, 4, -52, -4, -42, { db: true, far: true }) +
+        limb(86, 73, 25, 24, 4, -52, -4, -42, { db: true }) + joint(86, 73); break;
+    case 'onearmrow': /* knee + hand on flat bench, row DB to hip */
+      body = floor + benchPad(44, 106, 168, 106) +
+        path('M142 88 l28 34 l6 28', dim) +
+        path('M142 88 l-22 16 l-26 2', far, 6) +
+        seg(84, 72, 142, 88, skin, 9) + head(64, 62) +
+        seg(88, 74, 98, 104, far, 6) +
+        limb(94, 78, 25, 24, 2, -50, -4, -44, { db: true }) + joint(94, 78); break;
+    case 'rearfly': /* front view, chest on incline bench: arms hang, open wide */
+      body = floor +
+        '<rect x="96" y="48" width="28" height="80" rx="9" fill="' + benchC + '"/>' +
+        seg(82, 130, 138, 130, benchC, 8) + seg(92, 134, 92, 150, dim, 6) + seg(128, 134, 128, 150, dim, 6) +
+        path('M102 112 l-20 38 M118 112 l20 38', dim) +
+        seg(110, 58, 110, 112, skin, 9) + head(110, 40) +
+        limb(92, 62, 25, 24, 8, 82, 6, 10, { db: true }) +
+        limb(128, 62, 25, 24, -8, -82, -6, -10, { db: true }) +
+        joint(92, 62) + joint(128, 62); break;
+    case 'curl': /* incline bench ~50°, arms hang behind torso, curl up */
+      body = floor + benchPad(62, 58, 150, 124) +
+        path('M134 112 l30 14 l2 24', dim) + path('M128 116 l28 13 l3 21', far, 6) +
+        seg(96, 74, 134, 112, skin, 9) + head(82, 58) +
+        limb(106, 84, 24, 23, 30, 30, -8, 104, { db: true, far: true }) +
+        limb(96, 78, 24, 23, 30, 30, -8, 104, { db: true }) + joint(96, 78); break;
+    case 'hammer': /* standing side view facing right, neutral-grip curl */
+      body = floor +
+        path('M104 108 l-12 42 M110 108 l14 42', dim) +
+        seg(107, 60, 107, 108, skin, 9) + head(107, 42) +
+        limb(100, 64, 24, 23, -6, -6, -4, -128, { db: true, far: true }) +
+        limb(112, 64, 24, 23, -6, -6, -4, -128, { db: true }) + joint(112, 64); break;
+    case 'reversecrunch': /* side view: hips curl up, knees to chest */
+      body = floor + head(48, 130) + seg(60, 134, 114, 136, skin, 9) +
+        seg(68, 136, 96, 142, far, 6) +
+        '<g>' + trA(0, 0, -10, -17) +
+          '<g>' + rotA(114, 136, 0, 28) +
+            seg(98, 136, 116, 136, skin, 9) +
+            path('M114 136 l28 -28 l4 34', dim) +
+            path('M110 138 l26 -26 l5 32', far, 6) + '</g></g>'; break;
+    default: /* retired kinds / fallback: standing curl */
+      body = floor + path('M104 108 l-12 42 M110 108 l14 42', dim) +
+        seg(107, 60, 107, 108, skin, 9) + head(107, 42) +
+        limb(112, 64, 24, 23, -6, -6, -4, -128, { db: true });
   }
   return '<svg viewBox="0 0 220 165" role="img" aria-label="Animated exercise demonstration">' + body + '</svg>';
 }
