@@ -5,7 +5,7 @@
    flash are the reliable timer alerts on iPhone. Vibration calls are kept
    for Android/other browsers and fail silently on iOS. */
 
-const APP_VERSION = 'v13'; /* shown in Settings; keep in sync with sw.js CACHE_VERSION and version.json */
+const APP_VERSION = 'v14'; /* shown in Settings; keep in sync with sw.js CACHE_VERSION and version.json */
 
 /* ================= Exercise catalog ================= */
 const BAND_LEVELS = ['Light', 'Medium', 'Heavy', 'Extra Heavy'];
@@ -82,9 +82,12 @@ function lastEntryFor(sessions, exId) {
   return null;
 }
 function doneSets(entry) { return (entry.sets || []).filter((s) => s.done); }
-function allSetsAtTop(entry, top) {
+/* Move-up requires the full prescribed set count done at the top of the
+   range — a partial exercise (e.g. 2 of 4 sets) never triggers ready/
+   move-up/band-up, and unchecked sets never count anywhere. */
+function allSetsAtTop(entry, top, minSets) {
   const sets = doneSets(entry);
-  return sets.length > 0 && sets.every((s) => (s.reps || 0) >= top);
+  return sets.length >= (minSets || 1) && sets.every((s) => (s.reps || 0) >= top);
 }
 function effectiveTop(ex, choice) {
   if (choice && choice.mode === 'extend') return extendedTop(ex);
@@ -108,11 +111,11 @@ function computePrefill(ex, sessions, settings, choice) {
   if (ex.band) base.band = base.last.band;
   if (ex.bodyweight) base.variation = base.last.variation;
   const top = effectiveTop(ex, choice);
-  const hitTop = allSetsAtTop(found.entry, top);
+  const hitTop = allSetsAtTop(found.entry, top, ex.sets);
   if (ex.bodyweight) {
     const reps = sets[0].reps || 0;
     base.repTarget = reps;
-    if (reps >= 20) { base.ready = true; base.suggestion = 'Past 20 reps — try a harder variation (deficit or feet-elevated).'; }
+    if (reps >= 20 && sets.length >= ex.sets) { base.ready = true; base.suggestion = 'Past 20 reps — try a harder variation (deficit or feet-elevated).'; }
     return base;
   }
   if (ex.core) { base.repTarget = ex.repLow; return base; }
@@ -407,10 +410,14 @@ function finishWorkout() {
   state.active = null; save(); stopTimer();
   const mins = a.startedAt ? Math.max(1, Math.round((a.finishedAt - a.startedAt) / 60000)) : 1;
   const setsDone = a.entries.reduce((n, en) => n + en.sets.filter((s) => s.done).length, 0);
-  showModal('<h2>' + (a.kind === 'push' ? 'Push' : 'Pull') + ' complete 💪</h2>' +
-    '<p class="muted">Nice work. Next ' + a.kind + ' session is already loaded with your targets.</p>' +
+  const setsTotal = a.entries.reduce((n, en) => n + en.sets.length, 0);
+  const partial = setsDone < setsTotal;
+  showModal('<h2>' + (a.kind === 'push' ? 'Push' : 'Pull') + (partial ? ' logged 💪' : ' complete 💪') + '</h2>' +
+    '<p class="muted">' + (partial
+      ? 'Partial workout saved — the sets you did count in full, and anything skipped just picks up where you left off next time.'
+      : 'Nice work. Next ' + a.kind + ' session is already loaded with your targets.') + '</p>' +
     '<div class="stat-row"><div class="stat"><div class="num">' + mins + '</div><div class="lbl">MINUTES</div></div>' +
-    '<div class="stat"><div class="num">' + setsDone + '</div><div class="lbl">SETS DONE</div></div>' +
+    '<div class="stat"><div class="num">' + setsDone + '<span class="muted" style="font-size:.55em"> / ' + setsTotal + '</span></div><div class="lbl">SETS DONE</div></div>' +
     '<div class="stat"><div class="num">' + consistency() + '/6</div><div class="lbl">THIS WEEK</div></div></div>' +
     '<p style="margin-top:14px"><button class="big-cta" data-action="close-modal">Done</button></p>');
   render();
