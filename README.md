@@ -55,10 +55,20 @@ plenty) and keep it somewhere safe. Restore anytime with **Import backup**.
 
 ## Updating the app
 
-Edit files, push to `main`, and **bump `CACHE_VERSION` in `sw.js`**
-(e.g. `ubw-v1` → `ubw-v2`) so phones pick up the new version. Updates never
-touch stored logs. The data schema is versioned (`ubw.v1` key) with a
-migration stub in `app.js` for future changes.
+Edit files, push to `main`, and **bump all three version markers in sync**
+(e.g. v10 → v11):
+
+1. `CACHE_VERSION` in `sw.js` (`ubw-v11`)
+2. `APP_VERSION` in `app.js` (`v11`)
+3. `version` in `version.json` (`v11`)
+
+The app checks `version.json` (fetched no-store) on open/foreground and via
+Settings → Check for update. If the server version is newer but the service
+worker update path stalls (iOS can pin an HTTP-cached `sw.js`), the app
+self-heals: it unregisters the worker, clears caches, and reloads fresh —
+without touching stored logs. It never reloads mid-workout; a deferred
+update applies after the workout. The data schema is versioned (`ubw.v1`
+key) with a migration stub in `app.js` for future changes.
 
 ## Files
 
@@ -68,6 +78,7 @@ migration stub in `app.js` for future changes.
 | `styles.css` | Dark, gym-friendly, big tap targets |
 | `app.js` | Program, progression engine, UI, timers, charts |
 | `sw.js` | Service worker (offline app shell) |
+| `version.json` | Deploy version marker for the self-healing update check |
 | `manifest.json` | PWA manifest (name, icons, standalone) |
 | `icons/` | 192/512/maskable + Apple touch icon |
 | `.nojekyll` | Tells GitHub Pages to serve files as-is |
