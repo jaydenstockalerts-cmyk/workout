@@ -5,7 +5,7 @@
    flash are the reliable timer alerts on iPhone. Vibration calls are kept
    for Android/other browsers and fail silently on iOS. */
 
-const APP_VERSION = 'v9'; /* shown in Settings; bump with sw.js CACHE_VERSION */
+const APP_VERSION = 'v10'; /* shown in Settings; bump with sw.js CACHE_VERSION */
 
 /* ================= Exercise catalog ================= */
 const BAND_LEVELS = ['Light', 'Medium', 'Heavy', 'Extra Heavy'];
@@ -224,7 +224,7 @@ function defaultState() {
   return { schema: SCHEMA_VERSION, sessions: [], active: null, altNext: 'incline',
     choices: {}, notes: {},
     settings: { increment: 5, sound: true, vibrate: true, keepAwake: true,
-      lastExportAt: null, backupSnoozedUntil: 0, rest, startWeights,
+      lastExportAt: null, backupSnoozedUntil: 0, chartMetric: 'volume', rest, startWeights,
       bandLevel: 'Medium', pushupVariation: PUSHUP_VARIATIONS[0] } };
 }
 function migrate(state) {
@@ -753,24 +753,47 @@ function setRowHTML(ex, ei, si, s, isCurrent, pre) {
 }
 
 /* ---------- Rendering: Progress / History / Settings ---------- */
-function chartSVG(points, key, label) {
+function chartSVG(points, key, label, unit) {
   if (!points.length) return '<p class="muted small">No sessions logged yet.</p>';
   const vals = points.map((p) => p[key]);
-  const max = Math.max.apply(null, vals.concat([1])) * 1.15;
-  const w = 320, h = 110, pad = 14;
-  const x = (i) => points.length === 1 ? w / 2 : pad + (i * (w - pad * 2)) / (points.length - 1);
-  const y = (v) => h - pad - (v / max) * (h - pad * 2);
+  let lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
+  if (hi === lo) { hi += 1; lo = Math.max(0, lo - 1); }
+  const padV = (hi - lo) * 0.15; hi += padV; lo = Math.max(0, lo - padV);
+  const w = 320, h = 118, padL = 44, padR = 10, padT = 12, padB = 16;
+  const x = (i) => points.length === 1 ? (padL + w - padR) / 2
+    : padL + (i * (w - padL - padR)) / (points.length - 1);
+  const y = (v) => h - padB - ((v - lo) / (hi - lo)) * (h - padT - padB);
   const line = points.map((p, i) => x(i).toFixed(1) + ',' + y(p[key]).toFixed(1)).join(' ');
-  const dots = points.map((p, i) => '<circle cx="' + x(i) + '" cy="' + y(p[key]) + '" r="4" fill="#ffb020"/>').join('');
-  return '<div class="chart-wrap"><div class="small muted" style="font-weight:800">' + label + '</div>' +
-    '<svg viewBox="0 0 ' + w + ' ' + h + '"><polyline points="' + line + '" fill="none" stroke="#37d67a" stroke-width="3" stroke-linejoin="round"/>' + dots + '</svg>' +
-    '<div class="small muted">' + esc(points[0].date) + ' → ' + esc(points[points.length - 1].date) + '</div></div>';
+  const dots = points.map((p, i) => '<circle cx="' + x(i).toFixed(1) + '" cy="' + y(p[key]).toFixed(1) +
+    '" r="4" fill="#ffb020"><title>' + esc(p.date) + ': ' + p[key].toLocaleString() + ' ' + esc(unit) + '</title></circle>').join('');
+  const fmt = (v) => Math.round(v).toLocaleString();
+  const latest = vals[vals.length - 1];
+  return '<div class="chart-wrap"><div class="chart-head"><span class="chart-label">' + label + '</span>' +
+    '<span class="chart-latest">' + latest.toLocaleString() + ' ' + esc(unit) + '</span></div>' +
+    '<svg viewBox="0 0 ' + w + ' ' + h + '" role="img" aria-label="' + esc(label) + ' chart, latest ' +
+    latest.toLocaleString() + ' ' + esc(unit) + '">' +
+    '<line x1="' + padL + '" y1="' + y(hi - padV) + '" x2="' + (w - padR) + '" y2="' + y(hi - padV) + '" stroke="#26303f" stroke-dasharray="3 4"/>' +
+    '<line x1="' + padL + '" y1="' + y(lo + padV) + '" x2="' + (w - padR) + '" y2="' + y(lo + padV) + '" stroke="#26303f" stroke-dasharray="3 4"/>' +
+    '<text x="' + (padL - 6) + '" y="' + (y(hi - padV) + 4) + '" text-anchor="end" class="chart-axis">' + fmt(hi - padV) + '</text>' +
+    '<text x="' + (padL - 6) + '" y="' + (y(lo + padV) + 4) + '" text-anchor="end" class="chart-axis">' + fmt(lo + padV) + '</text>' +
+    '<polyline points="' + line + '" fill="none" stroke="#37d67a" stroke-width="3" stroke-linejoin="round"/>' + dots + '</svg>' +
+    '<div class="chart-dates"><span>' + esc(points[0].date) + '</span><span>' + points.length +
+    (points.length === 1 ? ' session' : ' sessions') + '</span><span>' + esc(points[points.length - 1].date) + '</span></div></div>';
 }
+const CHART_METRICS = [
+  { id: 'volume', label: 'Volume', key: 'volume', chartLabel: 'VOLUME / SESSION', unit: 'lb·reps' },
+  { id: 'weight', label: 'Weight', key: 'topW', chartLabel: 'TOP-SET WEIGHT', unit: 'lb' },
+  { id: 'reps', label: 'Total reps', key: 'totalReps', chartLabel: 'TOTAL REPS / SESSION', unit: 'reps' }];
 function progressHTML() {
   let html = '<section class="card hero"><p class="eyebrow">Your training</p><h2>Progress</h2>' +
     '<div class="stat-row"><div class="stat"><div class="num">' + state.sessions.length + '</div><div class="lbl">WORKOUTS</div></div>' +
     '<div class="stat"><div class="num">' + consistency() + '/6</div><div class="lbl">THIS WEEK</div></div>' +
-    '<div class="stat"><div class="num">' + streak() + '</div><div class="lbl">STREAK</div></div></div></section>';
+    '<div class="stat"><div class="num">' + streak() + '</div><div class="lbl">STREAK</div></div></div>' +
+    '<div class="metric-toggle" role="group" aria-label="Chart metric">' +
+    CHART_METRICS.map((m) => '<button data-action="chart-metric" data-metric="' + m.id + '"' +
+      ((state.settings.chartMetric || 'volume') === m.id ? ' class="on" aria-pressed="true"' : ' aria-pressed="false"') +
+      '>' + m.label + '</button>').join('') + '</div>' +
+    '<p class="muted small metric-note">Volume = weight × reps summed over the session, so rep progress at the same weight shows up. Band / bodyweight / core always chart total reps.</p></section>';
   EXERCISES.forEach((ex) => {
     const st = exerciseStats(ex, state.sessions, state.settings, state.choices[ex.id]);
     html += '<section class="card progress-ex"><div class="ex-head"><div class="ex-titles"><h3 class="ex-name">' + esc(ex.name) + '</h3>' +
@@ -784,8 +807,13 @@ function progressHTML() {
       '<div class="kv"><span>Sessions</span><b>' + st.count + '</b></div>' +
       '<div class="kv"><span>Next target</span><b>' + (ex.band ? st.prefill.band + ' band' : ex.bodyweight ? esc(st.prefill.variation) : st.prefill.weight + ' ' + esc(ex.unit)) +
       ' × ' + st.prefill.repTarget + '+ reps</b></div>' +
-      chartSVG(st.points, ex.band || ex.bodyweight || ex.core ? 'totalReps' : 'topW',
-        ex.band || ex.bodyweight || ex.core ? 'TOTAL REPS / SESSION' : 'TOP-SET WEIGHT') + '</section>';
+      chartSVG(st.points,
+        (ex.band || ex.bodyweight || ex.core) ? 'totalReps'
+          : (CHART_METRICS.find((m) => m.id === (state.settings.chartMetric || 'volume')) || CHART_METRICS[0]).key,
+        (ex.band || ex.bodyweight || ex.core) ? 'TOTAL REPS / SESSION'
+          : (CHART_METRICS.find((m) => m.id === (state.settings.chartMetric || 'volume')) || CHART_METRICS[0]).chartLabel,
+        (ex.band || ex.bodyweight || ex.core) ? 'reps'
+          : (CHART_METRICS.find((m) => m.id === (state.settings.chartMetric || 'volume')) || CHART_METRICS[0]).unit) + '</section>';
   });
   return html;
 }
@@ -1076,6 +1104,9 @@ function handleClick(e) {
   else if (act === 'backup-dismiss') {
     state.settings.backupSnoozedUntil = Date.now() + 14 * 86400000;
     save(); render();
+  }
+  else if (act === 'chart-metric') {
+    state.settings.chartMetric = btn.getAttribute('data-metric'); save(); render();
   }
   else if (act === 'check-update') checkForUpdate(btn);
   else if (act === 'export-json') exportJSON();
