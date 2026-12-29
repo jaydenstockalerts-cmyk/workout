@@ -5,7 +5,7 @@
    flash are the reliable timer alerts on iPhone. Vibration calls are kept
    for Android/other browsers and fail silently on iOS. */
 
-const APP_VERSION = 'v10'; /* shown in Settings; bump with sw.js CACHE_VERSION */
+const APP_VERSION = 'v11'; /* shown in Settings; keep in sync with sw.js CACHE_VERSION and version.json */
 
 /* ================= Exercise catalog ================= */
 const BAND_LEVELS = ['Light', 'Medium', 'Heavy', 'Extra Heavy'];
@@ -207,10 +207,23 @@ function clampStepValue(field, raw) {
   if (field === 'weight') return Math.min(200, Math.max(0, Math.round(n / 5) * 5));
   return Math.min(300, Math.max(0, Math.round(n))); /* reps / seconds */
 }
+/* ---------- Update version logic (pure, testable) ---------- */
+function versionNum(v) {
+  const m = /(\d+)/.exec(String(v == null ? '' : v));
+  return m ? parseInt(m[1], 10) : null;
+}
+function isNewerVersion(server, current) {
+  const s = versionNum(server), c = versionNum(current);
+  return s !== null && c !== null && s > c;
+}
+/* Loop guard: never auto-attempt the same target version twice in a session. */
+function shouldAttemptUpdate(server, current, attempted) {
+  return isNewerVersion(server, current) && attempted !== server;
+}
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = { EXERCISES, EX, BAND_LEVELS, PUSHUP_VARIATIONS, extendedTop,
     lastEntryFor, allSetsAtTop, effectiveTop, computePrefill, trendFor, exerciseStats, DAY_KIND,
-    beatTarget, backupNudgeDue, clampStepValue };
+    beatTarget, backupNudgeDue, clampStepValue, versionNum, isNewerVersion, shouldAttemptUpdate };
 }
 
 /* ================= Browser app ================= */
@@ -977,7 +990,11 @@ function handleClick(e) {
   const btn = e.target.closest('[data-action]'); if (!btn) return;
   const act = btn.getAttribute('data-action');
   const a = state.active;
-  if (act === 'close-modal') closeModal();
+  if (act === 'close-modal') {
+    closeModal();
+    /* Deferred update applies once the finish summary is dismissed. */
+    if (pendingUpdateVersion && !(state.active && state.active.startedAt)) silentVersionCheck(true);
+  }
   else if (act === 'view') { viewWorkout(btn.getAttribute('data-kind')); }
   else if (act === 'begin') { ensureAudio(); beginWorkout(); render(); toast('Workout started — timer running.'); }
   else if (act === 'close-preview') {
@@ -987,6 +1004,7 @@ function handleClick(e) {
   else if (act === 'discard') {
     if (confirm('Discard this workout and its logged sets?')) {
       state.active = null; save(); stopTimer(); render();
+      if (pendingUpdateVersion) silentVersionCheck(true);
     }
   }
   else if (act === 'demo') showDemo(btn.getAttribute('data-ex'));
@@ -1197,42 +1215,143 @@ document.getElementById('view').addEventListener('input', (e) => {
   }
 });
 
-/* ---------- App updates ---------- */
+/* ---------- App updates (self-healing) ----------
+   iOS may serve an HTTP-cached sw.js (GitHub Pages sends max-age=600) and
+   ignore updateViaCache:'none', so reg.update() can report "nothing new"
+   while a newer deploy is live. Ground truth is version.json, fetched
+   no-store with a cache-busting query (sw.js bypasses it entirely).
+   If the server is newer but no new worker materializes, self-heal:
+   unregister the worker, delete all caches, prime the HTTP cache with
+   fresh files, and reload cache-busted. localStorage (ubw.v1) is never
+   touched, so logs/settings survive. */
 let swRegistration = null;
+let lastVersionCheckAt = 0;
+let pendingUpdateVersion = null;
+let updateToastShownFor = null;
+
+async function fetchServerVersion() {
+  const res = await fetch('version.json?ts=' + Date.now(), { cache: 'no-store' });
+  if (!res.ok) throw new Error('version check HTTP ' + res.status);
+  const data = await res.json();
+  if (!data || !data.version) throw new Error('bad version.json');
+  return String(data.version);
+}
+async function getSwRegistration() {
+  if (swRegistration) return swRegistration;
+  if (!('serviceWorker' in navigator)) return null;
+  swRegistration = await navigator.serviceWorker.getRegistration() ||
+    await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
+  return swRegistration;
+}
+function markUpdateAttempt(version) {
+  try { sessionStorage.setItem('ubw.updateAttempt', version); } catch (e) { /* private mode */ }
+}
+function attemptedUpdateVersion() {
+  try { return sessionStorage.getItem('ubw.updateAttempt'); } catch (e) { return null; }
+}
+/* Give the normal service-worker update path a brief chance. Returns true
+   if a waiting/installing worker showed up (and was told to activate). */
+async function tryServiceWorkerUpdate(timeoutMs) {
+  let reg = null;
+  try { reg = await getSwRegistration(); } catch (e) { return false; }
+  if (!reg) return false;
+  reg.update().catch(() => {});
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const worker = reg.waiting || reg.installing;
+    if (worker) {
+      if (reg.waiting || worker.state === 'installed' || worker.state === 'activating') {
+        worker.postMessage({ type: 'SKIP_WAITING' });
+        return true;
+      }
+      if (worker.state === 'activated') return true;
+      if (worker.state === 'redundant') return false;
+      /* still installing: keep polling until the deadline */
+    }
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  const worker = reg.waiting || reg.installing;
+  if (worker) { worker.postMessage({ type: 'SKIP_WAITING' }); return true; }
+  return false;
+}
+async function selfHealUpdate(targetVersion) {
+  markUpdateAttempt(targetVersion);
+  try {
+    if (window.caches) {
+      const keys = await caches.keys();
+      await Promise.all(keys.map((k) => caches.delete(k)));
+    }
+  } catch (e) { /* cache API unavailable: reload still helps */ }
+  /* Prime the HTTP cache with fresh copies so the reload cannot resurrect
+     stale app.js/styles.css from GitHub Pages' max-age=600. */
+  try {
+    await Promise.all(['index.html', 'app.js', 'styles.css', 'sw.js'].map((u) =>
+      fetch(u, { cache: 'reload' }).catch(() => null)));
+  } catch (e) { /* offline: reload will fall back to whatever loads */ }
+  try {
+    const reg = await getSwRegistration().catch(() => null);
+    if (reg) await reg.unregister();
+  } catch (e) { /* already gone */ }
+  swRegistration = null;
+  const url = new URL(window.location.href);
+  url.searchParams.set('ubw-update', targetVersion);
+  url.searchParams.set('ts', String(Date.now()));
+  window.location.replace(url.toString());
+}
+async function applyUpdate(serverVersion, say) {
+  markUpdateAttempt(serverVersion);
+  if (say) say('Update found (' + serverVersion + ') — installing…');
+  const viaWorker = await tryServiceWorkerUpdate(3000);
+  if (viaWorker) {
+    /* controllerchange normally reloads; this is the fallback. */
+    setTimeout(() => window.location.reload(), 1500);
+    return;
+  }
+  if (say) say('Update found (' + serverVersion + ') — refreshing app files…');
+  await selfHealUpdate(serverVersion);
+}
 async function checkForUpdate(btn) {
   const status = document.getElementById('update-status');
   const say = (msg) => { if (status) status.textContent = msg; };
-  if (!('serviceWorker' in navigator)) { say('Updates are not supported in this browser.'); return; }
   if (btn) btn.disabled = true;
   say('Checking for updates…');
+  let serverVersion;
   try {
-    const reg = swRegistration ||
-      await navigator.serviceWorker.getRegistration() ||
-      await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
-    swRegistration = reg;
-    await reg.update();
-    const activate = (worker) => {
-      say('Update found — installing…');
-      worker.postMessage({ type: 'SKIP_WAITING' });
-      /* controllerchange normally reloads; this is the fallback. */
-      setTimeout(() => window.location.reload(), 1200);
-    };
-    if (reg.waiting) { activate(reg.waiting); return; }
-    if (reg.installing) {
-      say('Update downloading…');
-      const worker = reg.installing;
-      worker.addEventListener('statechange', () => {
-        if (worker.state === 'installed' && navigator.serviceWorker.controller) activate(worker);
-        else if (worker.state === 'activated') window.location.reload();
-        else if (worker.state === 'redundant') { say('Update failed — try again in a minute.'); if (btn) btn.disabled = false; }
-      });
-      return;
-    }
-    say('You are on the latest version (' + APP_VERSION + ').');
+    serverVersion = await fetchServerVersion();
   } catch (err) {
-    say('Could not check — are you online?');
+    say('Could not check for updates — are you online? (Still on ' + APP_VERSION + '.)');
+    if (btn) btn.disabled = false;
+    return;
   }
-  if (btn) btn.disabled = false;
+  if (!isNewerVersion(serverVersion, APP_VERSION)) {
+    say(serverVersion === APP_VERSION
+      ? 'You are on the latest version (' + APP_VERSION + ').'
+      : 'You are on ' + APP_VERSION + '; the server reports ' + serverVersion + '.');
+    if (btn) btn.disabled = false;
+    return;
+  }
+  /* Manual check is explicit user intent: bypass the loop guard. */
+  await applyUpdate(serverVersion, say);
+}
+/* Silent check on load/foreground, throttled to once per 5 minutes.
+   Never reloads mid-workout; defers with a toast instead. */
+async function silentVersionCheck(force) {
+  const now = Date.now();
+  if (!force && now - lastVersionCheckAt < 5 * 60 * 1000) return;
+  lastVersionCheckAt = now;
+  let serverVersion;
+  try { serverVersion = await fetchServerVersion(); } catch (e) { return; }
+  if (!isNewerVersion(serverVersion, APP_VERSION)) { pendingUpdateVersion = null; return; }
+  if (state.active && state.active.startedAt) {
+    pendingUpdateVersion = serverVersion;
+    if (updateToastShownFor !== serverVersion) {
+      updateToastShownFor = serverVersion;
+      toast('Update ready (' + serverVersion + ') — will apply after your workout.');
+    }
+    return;
+  }
+  if (!shouldAttemptUpdate(serverVersion, APP_VERSION, attemptedUpdateVersion())) return;
+  await applyUpdate(serverVersion, null);
 }
 
 /* ---------- Init ---------- */
@@ -1250,15 +1369,22 @@ if ('serviceWorker' in navigator) {
     window.location.reload();
   });
   window.addEventListener('load', () => {
-    /* updateViaCache 'none': update checks bypass the HTTP cache, so the
-       max-age=600 GitHub Pages sends on sw.js cannot pin an old worker. */
+    /* updateViaCache 'none' asks update checks to bypass the HTTP cache;
+       the version.json silent check is the self-healing backstop for
+       browsers (iOS) that ignore it. */
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
       swRegistration = reg;
       reg.update().catch(() => {});
+      silentVersionCheck();
       document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible') reg.update().catch(() => {});
+        if (document.visibilityState === 'visible') {
+          reg.update().catch(() => {});
+          silentVersionCheck();
+        }
       });
-    }).catch(() => { /* offline cache unavailable */ });
+    }).catch(() => { silentVersionCheck(); });
   });
+} else {
+  window.addEventListener('load', () => silentVersionCheck());
 }
 }
