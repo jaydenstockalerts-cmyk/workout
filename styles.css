@@ -262,3 +262,14 @@ body.timer-done{animation:flash .5s ease-in-out 4}
   .workout-head h2{font-size:21px}
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* ---------- v8 quick wins ---------- */
+.stepper button{touch-action:manipulation;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
+.stepper .val{background:transparent;border:none;border-radius:0;cursor:pointer;color:var(--text)}
+.beat-hint{margin:7px 2px 0 34px;font-size:12px;font-weight:700;color:var(--faint);
+  font-variant-numeric:tabular-nums}
+.beat-hint.beat-met{color:var(--green)}
+.backup-banner{border-color:rgba(255,176,32,.5);background:linear-gradient(180deg,rgba(255,176,32,.12),rgba(255,176,32,.04))}
+.backup-banner .row{display:flex;align-items:center;gap:8px;margin-top:10px}
+.backup-banner .row .secondary-cta{flex:1}
+@media (max-width:380px){.beat-hint{margin-left:29px}}
