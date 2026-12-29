@@ -1,7 +1,7 @@
 # Upper Body 2027 — Workout Tracker PWA
 
 A standalone, offline-capable workout app for a 6×/week upper-body push/pull
-program (Push Mon/Wed/Fri, Pull Tue/Thu/Sat, ~35 min sessions). Plain
+program (~35 min sessions) on a rolling Push/Pull/Push/Pull/Push/Pull/Rest cycle: missing a day shifts the schedule instead of skipping a workout. Plain
 HTML/CSS/JS, no build step, no dependencies.
 
 **Features**
