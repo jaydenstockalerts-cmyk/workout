@@ -5,7 +5,7 @@
    flash are the reliable timer alerts on iPhone. Vibration calls are kept
    for Android/other browsers and fail silently on iOS. */
 
-const APP_VERSION = 'v15'; /* shown in Settings; keep in sync with sw.js CACHE_VERSION and version.json */
+const APP_VERSION = 'v16'; /* shown in Settings; keep in sync with sw.js CACHE_VERSION and version.json */
 
 /* ================= Exercise catalog ================= */
 const BAND_LEVELS = ['Light', 'Medium', 'Heavy', 'Extra Heavy'];
@@ -22,9 +22,9 @@ const EXERCISES = [
   { id:'overhead', name:'Seated DB Overhead Press', day:'push', alt:'incline', sets:3, repLow:8, repHigh:12, startWeight:25,
     unit:'lb ea', rest:60, demo:'overhead', muscles:'Shoulders · triceps',
     cues:['Sit tall, ribs down, glutes squeezed.','Start at ear height, press to lockout overhead.','No leaning back to turn it into an incline press.'] },
-  { id:'dbfly', name:'Lying DB Fly', day:'push', sets:2, repLow:10, repHigh:15, startWeight:10,
-    unit:'lb ea', rest:45, small:true, demo:'dbfly', muscles:'Chest (stretch)',
-    cues:['Lie on the bench, dumbbells over your chest, slight elbow bend locked in.','Open wide in an arc until you feel a deep chest stretch — hug a big tree, do not press.','Bring the dumbbells back together over your chest, squeezing; slow 2–3s lowering.'] },
+  { id:'chestfly', name:'Band Chest Fly', day:'push', sets:2, repLow:12, repHigh:20, startWeight:0,
+    unit:'band', rest:45, band:true, demo:'chestfly', muscles:'Chest (stretch)',
+    cues:['One band: loop its middle around a chest-height anchor behind you, one end in each hand.','Step forward into a staggered stance until the band has tension, arms wide, slight elbow bend locked in.','Hug your hands together in front of your chest and squeeze; open back up slowly to a deep stretch. Step farther from the anchor for more tension.'] },
   { id:'lateral', name:'DB Lateral Raises', day:'push', sets:3, repLow:12, repHigh:20, startWeight:10,
     unit:'lb ea', rest:60, small:true, superset:'push-super', demo:'lateral', muscles:'Side delts',
     cues:['Slight bend in the elbows, lead with the elbows.','Raise to shoulder height, pinkies slightly up.','Slow 2–3s lowering; no swinging.'] },
@@ -64,11 +64,11 @@ EXERCISES.forEach((e) => { EX[e.id] = e; });
 /* Retired Tue/Sat core exercise: kept only so old History/CSV entries with
    exId 'core' still render. Not in EXERCISES, so it never appears in the
    program, Progress, or Settings. */
-/* Retired anchored-band exercises (v15: no anchor points available): kept
+/* Retired exercises (v15 anchor swaps; dbfly restored to band in v16): kept
    only so old History/CSV entries still render. Not in EXERCISES. */
-EX.chestfly = { id:'chestfly', name:'Band Chest Fly (retired)', day:'push', sets:2, repLow:12, repHigh:20,
-  startWeight:0, unit:'band', rest:45, band:true, demo:'chestfly', muscles:'Chest (stretch)',
-  cues:['Retired in v15 — replaced by Lying DB Fly.'] };
+EX.dbfly = { id:'dbfly', name:'Lying DB Fly (retired)', day:'push', sets:2, repLow:10, repHigh:15,
+  startWeight:10, unit:'lb ea', rest:45, small:true, demo:'dbfly', muscles:'Chest (stretch)',
+  cues:['Briefly in v15 — replaced by Band Chest Fly in v16.'] };
 EX.bandcrunch = { id:'bandcrunch', name:'Band Kneeling Crunch (retired)', day:'push', sets:2, repLow:10, repHigh:15,
   startWeight:0, unit:'band', rest:30, band:true, demo:'bandcrunch', muscles:'Abs (loaded spinal flexion)',
   cues:['Retired in v15 — replaced by Weighted Crunch.'] };
@@ -81,7 +81,7 @@ EX.straightarm = { id:'straightarm', name:'Straight-Arm Band Pulldown (retired)'
 EX.core = { id:'core', name:'Core — Band Crunch / Dead Bug', day:'pull', sets:2, repLow:8, repHigh:20,
   startWeight:0, unit:'reps/sec', rest:30, core:true, demo:'crunch', muscles:'Abs · core stability',
   cues:['Band crunch: curl ribs toward pelvis, exhale hard.','Dead bug: low back pressed to floor, move slow.'] };
-const PUSH_ORDER = ['bench', 'ALT', 'dbfly', 'lateral', 'tricep', 'pushup', 'weightedcrunch'];
+const PUSH_ORDER = ['bench', 'ALT', 'chestfly', 'lateral', 'tricep', 'pushup', 'weightedcrunch'];
 const PULL_ORDER = ['row', 'pullover', 'onearmrow', 'rearfly', 'inclinecurl', 'hammer', 'reversecrunch'];
 const DAY_KIND = { 0:'rest', 1:'push', 2:'pull', 3:'push', 4:'pull', 5:'push', 6:'pull' }; // Sun..Sat
 
@@ -728,7 +728,7 @@ function todayHTML() {
     cta = '<p class="eyebrow">' + (doneToday ? 'Completed today' : 'Today\'s workout') + '</p><h2>' +
       (kind === 'push' ? 'Push day' : 'Pull day') + (doneToday ? ' ✓' : '') + '</h2>' +
       '<p class="plan-line">' + (kind === 'push'
-        ? 'Bench · ' + (state.altNext === 'incline' ? 'Incline press' : 'Overhead press') + ' · lying DB fly · lateral/tricep superset · push-ups · weighted crunch finisher'
+        ? 'Bench · ' + (state.altNext === 'incline' ? 'Incline press' : 'Overhead press') + ' · band chest fly · lateral/tricep superset · push-ups · weighted crunch finisher'
         : 'Rows · DB pullover · single-arm rows · rear delt/curl superset · hammer curls · reverse crunch finisher') + '</p>' +
       '<button class="big-cta" data-action="view" data-kind="' + kind + '">' +
       (doneToday ? 'View today\'s workout again' : 'View today\'s workout') + '</button>' +
