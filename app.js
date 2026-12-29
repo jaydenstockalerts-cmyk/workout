@@ -5,7 +5,7 @@
    flash are the reliable timer alerts on iPhone. Vibration calls are kept
    for Android/other browsers and fail silently on iOS. */
 
-const APP_VERSION = 'v17'; /* shown in Settings; keep in sync with sw.js CACHE_VERSION and version.json */
+const APP_VERSION = 'v18'; /* shown in Settings; keep in sync with sw.js CACHE_VERSION and version.json */
 
 /* ================= Exercise catalog ================= */
 const BAND_LEVELS = ['Light', 'Medium', 'Heavy', 'Extra Heavy'];
@@ -270,10 +270,112 @@ function isNewerVersion(server, current) {
 function shouldAttemptUpdate(server, current, attempted) {
   return isNewerVersion(server, current) && attempted !== server;
 }
+/* ---------- Rolling schedule (pure, testable) ----------
+   Cycle: Push,Pull,Push,Pull,Push,Pull,Rest repeating, driven by
+   completed workouts, not the weekday. Missing a day does not advance
+   the sequence: the missed workout is simply what's up next, and
+   everything after it shifts a day later. State fields (additive):
+     schedNext        'push' | 'pull' | 'rest' — the next slot due
+     schedCycle       workouts completed in the current cycle (0-6)
+     schedRestDate    date (yyyy-mm-dd) the pending rest day falls on
+     schedLastRestDate most recent rest date (streak skips it)
+     schedAdvancedDate last date the sequence advanced (once per day max)
+*/
+function schedAddDays(dateStr, n) {
+  const p = String(dateStr).split('-').map(Number);
+  const d = new Date(Date.UTC(p[0], p[1] - 1, p[2] + n));
+  return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0') +
+    '-' + String(d.getUTCDate()).padStart(2, '0');
+}
+function schedMonday(dateStr) {
+  const p = String(dateStr).split('-').map(Number);
+  const dow = new Date(Date.UTC(p[0], p[1] - 1, p[2])).getUTCDay();
+  return schedAddDays(dateStr, -((dow + 6) % 7));
+}
+function oppositeKind(kind) { return kind === 'push' ? 'pull' : 'push'; }
+/* Initial derivation from existing history (migration): next is the
+   opposite of the last completed kind; cycle count is the distinct
+   workout dates in the current Mon-Sun week, capped at 6. */
+function deriveSchedule(sessions, today) {
+  const list = (sessions || []).filter((s) => s && (s.kind === 'push' || s.kind === 'pull') && s.date);
+  if (!list.length) return { schedNext: 'push', schedCycle: 0, schedRestDate: null,
+    schedLastRestDate: null, schedAdvancedDate: null };
+  const last = list[list.length - 1];
+  const monday = schedMonday(today), sunday = schedAddDays(monday, 6);
+  const dates = new Set(list.filter((s) => s.date >= monday && s.date <= sunday).map((s) => s.date));
+  const cycle = Math.min(6, dates.size);
+  if (cycle >= 6) {
+    const restDate = schedAddDays(last.date, 1);
+    return { schedNext: 'rest', schedCycle: 6, schedRestDate: restDate,
+      schedLastRestDate: restDate, schedAdvancedDate: last.date };
+  }
+  return { schedNext: oppositeKind(last.kind), schedCycle: cycle, schedRestDate: null,
+    schedLastRestDate: null, schedAdvancedDate: last.date };
+}
+/* If the pending rest day has passed, a new cycle starts at Push.
+   Returns true if state changed. A missed workout day changes nothing. */
+function normalizeSchedule(state, today) {
+  if (state.schedNext === 'rest' && state.schedRestDate && state.schedRestDate < today) {
+    state.schedLastRestDate = state.schedRestDate;
+    state.schedNext = 'push'; state.schedCycle = 0; state.schedRestDate = null;
+    return true;
+  }
+  return false;
+}
+/* Advance after a finished workout (>=1 set done; caller enforces).
+   Any kind counts as filling a slot, even out of order: next becomes
+   the opposite kind and the cycle count increments. Finishing Push on
+   the rest day starts the new cycle at 1. Only one advance per
+   calendar day, so a same-day add-on session never double-advances.
+   Returns true if the sequence advanced. */
+function advanceSchedule(state, kind, today) {
+  normalizeSchedule(state, today);
+  if (state.schedAdvancedDate === today) return false;
+  if (state.schedNext === 'rest') state.schedCycle = 0; /* early start */
+  state.schedCycle = Math.min(6, (state.schedCycle || 0) + 1);
+  state.schedAdvancedDate = today;
+  if (state.schedCycle >= 6) {
+    state.schedNext = 'rest';
+    state.schedRestDate = schedAddDays(today, 1);
+    state.schedLastRestDate = state.schedRestDate;
+  } else {
+    state.schedNext = oppositeKind(kind);
+    state.schedRestDate = null;
+  }
+  return true;
+}
+/* Next-7-days projection starting today, assuming one slot per day.
+   If a workout was already done today, today shows that kind as done
+   and the sequence continues tomorrow. */
+function projectSchedule(state, sessions, today) {
+  const doneToday = (sessions || []).filter((s) => s.date === today);
+  let next = state.schedNext, cycle = state.schedCycle || 0;
+  const out = [];
+  for (let i = 0; i < 7; i++) {
+    const date = schedAddDays(today, i);
+    if (i === 0 && doneToday.length) {
+      out.push({ date, kind: doneToday[doneToday.length - 1].kind, done: true, today: true });
+      continue;
+    }
+    if (next === 'rest') {
+      /* Rest slot: if its date is still ahead, today is the last workout
+         day already handled above; otherwise rest lands on this day. */
+      out.push({ date, kind: 'rest', done: false, today: i === 0 });
+      next = 'push'; cycle = 0;
+      continue;
+    }
+    out.push({ date, kind: next, done: false, today: i === 0 });
+    cycle += 1;
+    if (cycle >= 6) { next = 'rest'; } else { next = oppositeKind(next); }
+  }
+  return out;
+}
+
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = { EXERCISES, EX, BAND_LEVELS, PUSHUP_VARIATIONS, extendedTop,
     lastEntryFor, allSetsAtTop, effectiveTop, computePrefill, trendFor, exerciseStats, DAY_KIND,
-    beatTarget, backupNudgeDue, clampStepValue, applyRestRecMigration, PUSH_ORDER, PULL_ORDER, versionNum, isNewerVersion, shouldAttemptUpdate };
+    beatTarget, backupNudgeDue, clampStepValue, applyRestRecMigration, PUSH_ORDER, PULL_ORDER, versionNum, isNewerVersion, shouldAttemptUpdate,
+    schedAddDays, deriveSchedule, normalizeSchedule, advanceSchedule, projectSchedule, oppositeKind };
 }
 
 /* ================= Browser app ================= */
@@ -285,6 +387,7 @@ function defaultState() {
   const rest = {}, startWeights = {};
   EXERCISES.forEach((e) => { rest[e.id] = e.rest; startWeights[e.id] = e.startWeight; });
   return { schema: SCHEMA_VERSION, sessions: [], active: null, altNext: 'incline',
+    schedNext: 'push', schedCycle: 0, schedRestDate: null, schedLastRestDate: null, schedAdvancedDate: null,
     choices: {}, notes: {},
     settings: { increment: 5, sound: true, vibrate: true, keepAwake: true,
       lastExportAt: null, backupSnoozedUntil: 0, chartMetric: 'volume', rest30Migrated: true, restRecMigrated: true, rest, startWeights,
@@ -303,6 +406,11 @@ function migrate(state) {
   state.settings.rest = Object.assign({}, d.settings.rest, state.settings.rest || {});
   if (!hadRestRec) { state.settings.restRecMigrated = false; applyRestRecMigration(state.settings); }
   state.settings.startWeights = Object.assign({}, d.settings.startWeights, state.settings.startWeights || {});
+  if (['push', 'pull', 'rest'].indexOf(state.schedNext) < 0 ||
+      typeof state.schedCycle !== 'number') {
+    Object.assign(state, deriveSchedule(state.sessions, todayStr()));
+  }
+  normalizeSchedule(state, todayStr());
   return state;
 }
 function loadState() {
@@ -346,28 +454,29 @@ function toast(msg) {
   clearTimeout(toast._h); toast._h = setTimeout(() => t.classList.add('hidden'), 3200);
 }
 
-/* ---------- Week / consistency ---------- */
-function weekDates() {
-  const now = new Date(); const monday = new Date(now);
-  const dow = (now.getDay() + 6) % 7; monday.setDate(now.getDate() - dow);
-  return Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(monday); d.setDate(monday.getDate() + i); return d;
-  });
+/* ---------- Rolling schedule / consistency / streak ---------- */
+function ensureSchedule() {
+  if (['push', 'pull', 'rest'].indexOf(state.schedNext) < 0) {
+    Object.assign(state, deriveSchedule(state.sessions, todayStr()));
+  }
+  if (normalizeSchedule(state, todayStr())) save();
 }
+/* Workouts completed in the current cycle, x/6. */
 function consistency() {
-  const dates = weekDates().map((d) => todayStr(d));
-  const done = state.sessions.filter((s) => dates.includes(s.date)).length;
-  return Math.min(done, 6);
+  ensureSchedule();
+  return Math.min(6, state.schedCycle || 0);
 }
+/* Consecutive calendar days with a workout, skipping the sequence's
+   rest day. A missed workout day breaks the streak. */
 function streak() {
+  ensureSchedule();
   const doneDates = new Set(state.sessions.map((s) => s.date));
-  let n = 0; const d = new Date();
-  if (!doneDates.has(todayStr(d))) d.setDate(d.getDate() - 1);
-  while (true) {
-    if (DAY_KIND[d.getDay()] === 'rest') { d.setDate(d.getDate() - 1); continue; }
-    if (doneDates.has(todayStr(d))) { n++; d.setDate(d.getDate() - 1); }
+  let n = 0; let d = todayStr();
+  if (!doneDates.has(d)) d = schedAddDays(d, -1);
+  while (n <= 400) {
+    if (d === state.schedRestDate || d === state.schedLastRestDate) { d = schedAddDays(d, -1); continue; }
+    if (doneDates.has(d)) { n++; d = schedAddDays(d, -1); }
     else break;
-    if (n > 400) break;
   }
   return n;
 }
@@ -418,6 +527,8 @@ function finishWorkout() {
   }
   const lastPush = a.entries.find((en) => en.exId === 'pushup');
   if (lastPush && lastPush.sets[0]) state.settings.pushupVariation = lastPush.sets[0].variation;
+  ensureSchedule();
+  advanceSchedule(state, a.kind, todayStr());
   state.sessions.push(a);
   state.active = null; save(); stopTimer();
   const mins = a.startedAt ? Math.max(1, Math.round((a.finishedAt - a.startedAt) / 60000)) : 1;
@@ -430,7 +541,7 @@ function finishWorkout() {
       : 'Nice work. Next ' + a.kind + ' session is already loaded with your targets.') + '</p>' +
     '<div class="stat-row"><div class="stat"><div class="num">' + mins + '</div><div class="lbl">MINUTES</div></div>' +
     '<div class="stat"><div class="num">' + setsDone + '<span class="muted" style="font-size:.55em"> / ' + setsTotal + '</span></div><div class="lbl">SETS DONE</div></div>' +
-    '<div class="stat"><div class="num">' + consistency() + '/6</div><div class="lbl">THIS WEEK</div></div></div>' +
+    '<div class="stat"><div class="num">' + consistency() + '/6</div><div class="lbl">THIS CYCLE</div></div></div>' +
     '<p style="margin-top:14px"><button class="big-cta" data-action="close-modal">Done</button></p>');
   render();
 }
@@ -746,33 +857,51 @@ function render() {
   syncWakeLock();
 }
 function todayHTML() {
-  const now = new Date(); const kind = DAY_KIND[now.getDay()];
-  const dowNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-  const strip = weekDates().map((d, i) => {
-    const k = DAY_KIND[d.getDay()];
-    const done = state.sessions.some((s) => s.date === todayStr(d));
-    return '<div class="week-day' + (todayStr(d) === todayStr() ? ' today' : '') + (done ? ' done' : '') + '">' +
-      '<div class="dow">' + dowNames[i] + '</div><div class="kind">' +
-      (done ? '✓' : k === 'rest' ? 'Rest' : k === 'push' ? 'Push' : 'Pull') + '</div></div>';
+  ensureSchedule();
+  const today = todayStr();
+  const dowNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const proj = projectSchedule(state, state.sessions, today);
+  const strip = proj.map((slot) => {
+    const d = new Date(slot.date + 'T12:00:00');
+    return '<div class="week-day' + (slot.today ? ' today' : '') + (slot.done ? ' done' : '') + '">' +
+      '<div class="dow">' + dowNames[d.getDay()] + ' ' + d.getDate() + '</div><div class="kind">' +
+      (slot.done ? '✓ ' + (slot.kind === 'push' ? 'Push' : 'Pull')
+        : slot.kind === 'rest' ? 'Rest' : slot.kind === 'push' ? 'Push' : 'Pull') + '</div></div>';
   }).join('');
   const readyCount = EXERCISES.filter((ex) =>
     computePrefill(ex, state.sessions, state.settings, state.choices[ex.id]).ready).length;
+  const planLine = (kind) => kind === 'push'
+    ? 'Bench · ' + (state.altNext === 'incline' ? 'Incline press' : 'Overhead press') + ' · band chest fly · lateral/tricep superset · push-ups · weighted crunch finisher'
+    : 'Rows · DB pullover · single-arm rows · rear delt/curl superset · hammer curls · reverse crunch finisher';
+  const doneTodayList = state.sessions.filter((x) => x.date === today);
   let cta = '';
-  if (kind === 'rest') {
-    cta = '<p class="eyebrow">Sunday</p><h2>Rest day 😴</h2><p class="plan-line">Sunday is off. Growth happens between sessions — eat, sleep, come back Monday.</p>' +
-      '<div class="stat-row"><button class="secondary-cta" data-action="view" data-kind="push">View Push workout</button>' +
-      '<button class="secondary-cta" data-action="view" data-kind="pull">View Pull workout</button></div>';
+  if (doneTodayList.length) {
+    const doneKind = doneTodayList[doneTodayList.length - 1].kind;
+    const upNext = state.schedNext === 'rest' ? 'Rest day tomorrow 😴'
+      : 'Up next tomorrow: ' + (state.schedNext === 'push' ? 'Push' : 'Pull') +
+        ' · workout ' + ((state.schedCycle || 0) + 1) + ' of 6';
+    cta = '<p class="eyebrow">Completed today · ' + consistency() + ' of 6 this cycle</p><h2>' +
+      (doneKind === 'push' ? 'Push day' : 'Pull day') + ' ✓</h2>' +
+      '<p class="plan-line">' + upNext + '. Miss a day and the schedule just shifts — nothing gets skipped.</p>' +
+      '<button class="big-cta" data-action="view" data-kind="' + doneKind + '">View today\'s workout again</button>' +
+      (state.schedNext !== 'rest'
+        ? '<p style="margin-top:10px"><button class="secondary-cta" data-action="view" data-kind="' +
+          state.schedNext + '">View ' + (state.schedNext === 'push' ? 'Push' : 'Pull') + ' instead</button></p>'
+        : '');
+  } else if (state.schedNext === 'rest') {
+    cta = '<p class="eyebrow">Cycle complete · 6 of 6</p><h2>Rest day 😴</h2>' +
+      '<p class="plan-line">Growth happens between sessions — eat, sleep, and Push starts the new cycle tomorrow. ' +
+      'Feeling fresh? You can start Push early and the schedule shifts with you.</p>' +
+      '<button class="big-cta" data-action="view" data-kind="push">View Push workout (start early)</button>' +
+      '<p style="margin-top:10px"><button class="secondary-cta" data-action="view" data-kind="pull">View Pull instead</button></p>';
   } else {
-    const doneToday = state.sessions.some((s) => s.date === todayStr() && s.kind === kind);
-    cta = '<p class="eyebrow">' + (doneToday ? 'Completed today' : 'Today\'s workout') + '</p><h2>' +
-      (kind === 'push' ? 'Push day' : 'Pull day') + (doneToday ? ' ✓' : '') + '</h2>' +
-      '<p class="plan-line">' + (kind === 'push'
-        ? 'Bench · ' + (state.altNext === 'incline' ? 'Incline press' : 'Overhead press') + ' · band chest fly · lateral/tricep superset · push-ups · weighted crunch finisher'
-        : 'Rows · DB pullover · single-arm rows · rear delt/curl superset · hammer curls · reverse crunch finisher') + '</p>' +
-      '<button class="big-cta" data-action="view" data-kind="' + kind + '">' +
-      (doneToday ? 'View today\'s workout again' : 'View today\'s workout') + '</button>' +
+    const kind = state.schedNext;
+    cta = '<p class="eyebrow">Up next · workout ' + ((state.schedCycle || 0) + 1) + ' of 6, then rest</p><h2>' +
+      (kind === 'push' ? 'Push day' : 'Pull day') + '</h2>' +
+      '<p class="plan-line">' + planLine(kind) + '</p>' +
+      '<button class="big-cta" data-action="view" data-kind="' + kind + '">View today\'s workout</button>' +
       '<p style="margin-top:10px"><button class="secondary-cta" data-action="view" data-kind="' +
-      (kind === 'push' ? 'pull' : 'push') + '">View ' + (kind === 'push' ? 'Pull' : 'Push') + ' instead</button></p>';
+      oppositeKind(kind) + '">View ' + (kind === 'push' ? 'Pull' : 'Push') + ' instead</button></p>';
   }
   const backupBanner = backupNudgeDue(state.settings, state.sessions)
     ? '<section class="card backup-banner"><p class="eyebrow">Backup</p>' +
@@ -781,7 +910,7 @@ function todayHTML() {
       '<button class="text-btn" data-action="backup-dismiss">Later</button></div></section>'
     : '';
   return backupBanner + '<section class="card hero">' + cta + '<div class="week-strip">' + strip + '</div>' +
-    '<div class="stat-row"><div class="stat"><div class="num">' + consistency() + '/6</div><div class="lbl">THIS WEEK</div></div>' +
+    '<div class="stat-row"><div class="stat"><div class="num">' + consistency() + '/6</div><div class="lbl">THIS CYCLE</div></div>' +
     '<div class="stat"><div class="num">' + streak() + '</div><div class="lbl">SESSION STREAK</div></div>' +
     '<div class="stat"><div class="num">' + readyCount + '</div><div class="lbl">READY TO MOVE UP</div></div></div></section>' +
     '<section class="card"><p class="eyebrow">Progressive overload</p><h2>How overload works here</h2>' +
@@ -931,7 +1060,7 @@ const CHART_METRICS = [
 function progressHTML() {
   let html = '<section class="card hero"><p class="eyebrow">Your training</p><h2>Progress</h2>' +
     '<div class="stat-row"><div class="stat"><div class="num">' + state.sessions.length + '</div><div class="lbl">WORKOUTS</div></div>' +
-    '<div class="stat"><div class="num">' + consistency() + '/6</div><div class="lbl">THIS WEEK</div></div>' +
+    '<div class="stat"><div class="num">' + consistency() + '/6</div><div class="lbl">THIS CYCLE</div></div>' +
     '<div class="stat"><div class="num">' + streak() + '</div><div class="lbl">STREAK</div></div></div>' +
     '<div class="metric-toggle" role="group" aria-label="Chart metric">' +
     CHART_METRICS.map((m) => '<button data-action="chart-metric" data-metric="' + m.id + '"' +
