@@ -5,7 +5,7 @@
    flash are the reliable timer alerts on iPhone. Vibration calls are kept
    for Android/other browsers and fail silently on iOS. */
 
-const APP_VERSION = 'v7'; /* shown in Settings; bump with sw.js CACHE_VERSION */
+const APP_VERSION = 'v8'; /* shown in Settings; bump with sw.js CACHE_VERSION */
 
 /* ================= Exercise catalog ================= */
 const BAND_LEVELS = ['Light', 'Medium', 'Heavy', 'Extra Heavy'];
@@ -169,9 +169,48 @@ function exerciseStats(ex, sessions, settings, choice) {
   const pre = computePrefill(ex, sessions, settings, choice);
   return { prWeight, prReps, bestVolume, count, points, ready: pre.ready, prefill: pre };
 }
+/* 'Beat last time' target for one set. Returns {lastReps,target,text} or null
+   on a first/calibration session (no history to beat). */
+function beatTarget(ex, pre, si) {
+  if (!pre || !pre.last || !pre.last.reps || !pre.last.reps.length) return null;
+  const repsArr = pre.last.reps;
+  const lastReps = repsArr[Math.min(si, repsArr.length - 1)] || 0;
+  const lastDesc = ex.band ? pre.last.band + ' × ' + lastReps
+    : ex.bodyweight || ex.core ? '× ' + lastReps
+    : pre.last.weight + '×' + lastReps;
+  let target;
+  if (pre.movedUp) target = ex.repLow;                 /* new weight/band: rebuild from bottom */
+  else if (ex.bodyweight) target = lastReps >= 20 ? 20 : lastReps + 1;
+  else if (lastReps >= ex.repHigh) target = ex.repHigh; /* already at top: match it */
+  else target = Math.min(lastReps + 1, ex.repHigh);
+  const verb = pre.movedUp ? 'target' : (target > lastReps ? 'beat it' : 'match it');
+  return { lastReps, target, text: 'Last ' + lastDesc + ' · ' + verb + ': ' + target };
+}
+/* Backup nudge: due if >30d since last export, or never exported and the
+   logged history spans >14 days. Dismissing snoozes 14 days. */
+function backupNudgeDue(settings, sessions, nowMs) {
+  const now = nowMs || Date.now();
+  const DAY = 86400000;
+  if (settings && settings.backupSnoozedUntil && settings.backupSnoozedUntil > now) return false;
+  if (settings && settings.lastExportAt) return now - settings.lastExportAt > 30 * DAY;
+  if (!sessions || !sessions.length) return false;
+  const earliest = Math.min.apply(null, sessions.map((x) => {
+    const t = Date.parse(x.date + 'T12:00:00');
+    return isNaN(t) ? now : t;
+  }));
+  return now - earliest > 14 * DAY;
+}
+/* Validate a typed stepper value. Weight snaps to 5 lb dumbbell steps. */
+function clampStepValue(field, raw) {
+  const n = parseFloat(raw);
+  if (!isFinite(n)) return null;
+  if (field === 'weight') return Math.min(200, Math.max(0, Math.round(n / 5) * 5));
+  return Math.min(300, Math.max(0, Math.round(n))); /* reps / seconds */
+}
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = { EXERCISES, EX, BAND_LEVELS, PUSHUP_VARIATIONS, extendedTop,
-    lastEntryFor, allSetsAtTop, effectiveTop, computePrefill, trendFor, exerciseStats, DAY_KIND };
+    lastEntryFor, allSetsAtTop, effectiveTop, computePrefill, trendFor, exerciseStats, DAY_KIND,
+    beatTarget, backupNudgeDue, clampStepValue };
 }
 
 /* ================= Browser app ================= */
@@ -184,7 +223,8 @@ function defaultState() {
   EXERCISES.forEach((e) => { rest[e.id] = e.rest; startWeights[e.id] = e.startWeight; });
   return { schema: SCHEMA_VERSION, sessions: [], active: null, altNext: 'incline',
     choices: {}, notes: {},
-    settings: { increment: 5, sound: true, vibrate: true, rest, startWeights,
+    settings: { increment: 5, sound: true, vibrate: true, keepAwake: true,
+      lastExportAt: null, backupSnoozedUntil: 0, rest, startWeights,
       bandLevel: 'Medium', pushupVariation: PUSHUP_VARIATIONS[0] } };
 }
 function migrate(state) {
@@ -372,6 +412,28 @@ function tickTimer() {
     toast('Rest over — next set!');
   }
 }
+/* ---------- Screen wake lock during workouts ---------- */
+let wakeLock = null;
+async function acquireWakeLock() {
+  if (!state.active || state.settings.keepAwake === false) return;
+  if (!('wakeLock' in navigator) || document.visibilityState !== 'visible') return;
+  if (wakeLock) return;
+  try {
+    wakeLock = await navigator.wakeLock.request('screen');
+    wakeLock.addEventListener('release', () => { wakeLock = null; });
+  } catch (err) { wakeLock = null; /* unsupported / denied: silent no-op */ }
+}
+function releaseWakeLock() {
+  if (wakeLock) { const wl = wakeLock; wakeLock = null; wl.release().catch(() => {}); }
+}
+function syncWakeLock() {
+  if (state.active && state.settings.keepAwake !== false) acquireWakeLock();
+  else releaseWakeLock();
+}
+document.addEventListener('visibilitychange', () => {
+  /* iOS drops the lock when the app backgrounds; re-acquire on return. */
+  if (document.visibilityState === 'visible') syncWakeLock();
+});
 function updateHeader() {
   const el = document.getElementById('elapsed');
   const wp = document.getElementById('workout-progress');
@@ -522,6 +584,7 @@ function render() {
   else if (currentTab === 'history') view.innerHTML = historyHTML();
   else view.innerHTML = settingsHTML();
   updateHeader();
+  syncWakeLock();
 }
 function todayHTML() {
   const now = new Date(); const kind = DAY_KIND[now.getDay()];
@@ -553,7 +616,13 @@ function todayHTML() {
       '<p style="margin-top:10px"><button class="secondary-cta" data-action="start" data-kind="' +
       (kind === 'push' ? 'pull' : 'push') + '">Switch to ' + (kind === 'push' ? 'Pull' : 'Push') + ' instead</button></p>';
   }
-  return '<section class="card hero">' + cta + '<div class="week-strip">' + strip + '</div>' +
+  const backupBanner = backupNudgeDue(state.settings, state.sessions)
+    ? '<section class="card backup-banner"><p class="eyebrow">Backup</p>' +
+      '<p><b>Your logs live only on this phone.</b> Export a backup so a lost phone or cleared Safari data can\'t erase your year.</p>' +
+      '<div class="row"><button class="secondary-cta" data-action="export-json">Export backup</button>' +
+      '<button class="text-btn" data-action="backup-dismiss">Later</button></div></section>'
+    : '';
+  return backupBanner + '<section class="card hero">' + cta + '<div class="week-strip">' + strip + '</div>' +
     '<div class="stat-row"><div class="stat"><div class="num">' + consistency() + '/6</div><div class="lbl">THIS WEEK</div></div>' +
     '<div class="stat"><div class="num">' + streak() + '</div><div class="lbl">SESSION STREAK</div></div>' +
     '<div class="stat"><div class="num">' + readyCount + '</div><div class="lbl">READY TO MOVE UP</div></div></div></section>' +
@@ -619,7 +688,7 @@ function workoutHTML() {
       (ex.band ? 'Band' : ex.bodyweight ? 'Type' : ex.core ? 'Mode' : 'Weight') +
       '</span><span>Reps</span><span>Done</span></div>';
     const currentSet = en.sets.findIndex((x) => !x.done);
-    en.sets.forEach((s, si) => { html += setRowHTML(ex, ei, si, s, si === currentSet); });
+    en.sets.forEach((s, si) => { html += setRowHTML(ex, ei, si, s, si === currentSet, pre); });
     const noteOpen = !!(en.note && en.note.trim()) || openNotes.has(ei);
     html += '<div class="ex-actions"><button class="text-btn accent" data-action="add-set" data-entry="' + ei + '">+ Add set</button>' +
       (en.sets.length > 1 ? '<button class="text-btn" data-action="remove-set" data-entry="' + ei + '">− Remove</button>' : '') +
@@ -636,21 +705,25 @@ function workoutHTML() {
     '<p style="margin-top:10px"><button class="secondary-cta danger" data-action="discard">Discard workout</button></p>';
   return html;
 }
-function setRowHTML(ex, ei, si, s, isCurrent) {
+function setRowHTML(ex, ei, si, s, isCurrent, pre) {
   const weightStepper = (ex.band || ex.bodyweight || ex.core)
     ? '<div class="stepper solo"><div class="val"><b>' + (ex.band ? '🎗' : ex.bodyweight ? 'BW' : '—') + '</b><span>' + esc(ex.unit) + '</span></div></div>'
     : '<div class="stepper"><button data-action="step" data-entry="' + ei + '" data-set="' + si + '" data-field="weight" data-delta="-5" aria-label="Less weight">−</button>' +
-      '<div class="val"><b>' + s.weight + '</b><span>' + esc(ex.unit) + '</span></div>' +
+      '<button type="button" class="val" data-action="edit-value" data-entry="' + ei + '" data-set="' + si + '" data-field="weight" aria-label="Type weight"><b>' + s.weight + '</b><span>' + esc(ex.unit) + '</span></button>' +
       '<button data-action="step" data-entry="' + ei + '" data-set="' + si + '" data-field="weight" data-delta="5" aria-label="More weight">+</button></div>';
-  return '<div class="set-block' + (s.done ? ' done-block' : isCurrent ? ' current' : '') + '">' +
+  const beat = beatTarget(ex, pre, si);
+  const beatHtml = beat && !s.done
+    ? '<div class="beat-hint' + (s.reps >= beat.target ? ' beat-met' : '') + '">' + esc(beat.text) + '</div>' : '';
+  return '<div class="set-block' + (s.done ? ' done-block' : isCurrent ? ' current' : '') +
+    '" data-set-block="' + si + '">' +
     '<div class="set-row">' +
     '<div class="set-num">' + (si + 1) + '</div>' + weightStepper +
     '<div class="stepper"><button data-action="step" data-entry="' + ei + '" data-set="' + si + '" data-field="reps" data-delta="-1" aria-label="Fewer reps">−</button>' +
-    '<div class="val"><b>' + s.reps + '</b><span>REPS</span></div>' +
+    '<button type="button" class="val" data-action="edit-value" data-entry="' + ei + '" data-set="' + si + '" data-field="reps" aria-label="Type reps"><b>' + s.reps + '</b><span>REPS</span></button>' +
     '<button data-action="step" data-entry="' + ei + '" data-set="' + si + '" data-field="reps" data-delta="1" aria-label="More reps">+</button></div>' +
     '<button class="check-btn' + (s.done ? ' done' : '') + '" data-action="check" data-entry="' + ei + '" data-set="' + si +
     '" aria-label="' + (s.done ? 'Set done — tap to undo' : 'Mark set done') + '" aria-pressed="' + !!s.done + '">✓</button></div>' +
-    '</div>';
+    beatHtml + '</div>';
 }
 
 /* ---------- Rendering: Progress / History / Settings ---------- */
@@ -726,6 +799,7 @@ function settingsHTML() {
     '<div class="setting-row"><label>Weight increment (lb)</label>' +
     '<input type="number" id="set-increment" value="' + s.increment + '" min="1" step="1"></div>' +
     '<div class="setting-row"><label>Timer sound</label><button class="toggle' + (s.sound ? ' on' : '') + '" data-action="toggle" data-key="sound">' + (s.sound ? 'ON' : 'OFF') + '</button></div>' +
+    '<div class="setting-row"><label>Keep screen awake in workout</label><button class="toggle' + (s.keepAwake !== false ? ' on' : '') + '" data-action="toggle" data-key="keepAwake">' + (s.keepAwake !== false ? 'ON' : 'OFF') + '</button></div>' +
     '<div class="setting-row"><label>Vibration</label><button class="toggle' + (s.vibrate ? ' on' : '') + '" data-action="toggle" data-key="vibrate">' + (s.vibrate ? 'ON' : 'OFF') + '</button></div></section>';
   html += '<section class="card"><p class="eyebrow">Timer</p><h2>Rest times</h2><p class="muted small">Seconds after each set (after the pair on supersets).</p>';
   EXERCISES.forEach((ex) => {
@@ -743,6 +817,7 @@ function settingsHTML() {
   });
   html += '</section><section class="card"><p class="eyebrow">Backup</p><h2>Your data</h2>' +
     '<div class="warn"><b>Logs live on this phone only.</b> Deleting the app or clearing Safari website data erases them. Export a backup regularly — monthly is plenty.</div>' +
+    '<p class="muted small">' + (s.lastExportAt ? 'Last backup: ' + esc(new Date(s.lastExportAt).toLocaleDateString()) : 'No backup exported yet.') + '</p>' +
     '<p style="margin-top:12px"><button class="secondary-cta" data-action="export-json">Export backup (JSON)</button></p>' +
     '<p><button class="secondary-cta" data-action="export-csv">Export log (CSV)</button></p>' +
     '<p><button class="secondary-cta" data-action="import">Import backup (JSON)</button></p>' +
@@ -768,6 +843,9 @@ function exportJSON() {
   download('upper-body-backup-' + todayStr() + '.json',
     JSON.stringify({ app: 'upper-body-2027', exportedAt: new Date().toISOString(), state }, null, 2),
     'application/json');
+  state.settings.lastExportAt = Date.now();
+  state.settings.backupSnoozedUntil = 0;
+  save(); render();
   toast('Backup exported — keep it somewhere safe.');
 }
 function exportCSV() {
@@ -803,6 +881,44 @@ document.getElementById('tabbar').addEventListener('click', (e) => {
 });
 document.getElementById('view').addEventListener('click', handleClick);
 document.getElementById('modal').addEventListener('click', handleClick);
+function scrollToNextSet(a, ei, si) {
+  const ex = EX[a.entries[ei].exId];
+  let target = null;
+  if (ex.superset) { /* partner exercise, same round first */
+    a.entries.forEach((en, i) => {
+      if (!target && i !== ei && EX[en.exId].superset === ex.superset &&
+          en.sets[si] && !en.sets[si].done) target = { ei: i, si };
+    });
+  }
+  if (!target) {
+    for (let i = ei; i < a.entries.length && !target; i++) {
+      const from = i === ei ? si + 1 : 0;
+      for (let j = from; j < a.entries[i].sets.length; j++) {
+        if (!a.entries[i].sets[j].done) { target = { ei: i, si: j }; break; }
+      }
+    }
+  }
+  if (!target) { /* checked out of order: any remaining set */
+    a.entries.forEach((en, i) => en.sets.forEach((set, j) => {
+      if (!target && !set.done) target = { ei: i, si: j };
+    }));
+  }
+  if (!target) return;
+  requestAnimationFrame(() => setTimeout(() => {
+    const card = document.querySelector('section.exercise[data-entry="' + target.ei + '"]');
+    const block = card && card.querySelector('[data-set-block="' + target.si + '"]');
+    if (!block) return;
+    const header = document.getElementById('app-header');
+    const topLimit = (header ? header.offsetHeight : 0) + 10;
+    const timerEl = document.getElementById('rest-timer');
+    const bottomLimit = window.innerHeight - 84 -
+      (timerEl && !timerEl.classList.contains('hidden') ? timerEl.offsetHeight + 16 : 0);
+    const rect = block.getBoundingClientRect();
+    if (rect.top >= topLimit && rect.bottom <= bottomLimit) return; /* already visible: don't yank */
+    const y = rect.top + window.scrollY - topLimit;
+    window.scrollTo({ top: Math.max(0, y), behavior: 'smooth' });
+  }, 60));
+}
 function handleClick(e) {
   const btn = e.target.closest('[data-action]'); if (!btn) return;
   const act = btn.getAttribute('data-action');
@@ -828,6 +944,7 @@ function handleClick(e) {
       : mode === 'band' ? 'Band added at the same weight.' : 'Taking the weight jump.');
   }
   else if (act === 'step' && a) {
+    if (suppressStepClick) { suppressStepClick = false; return; }
     const en = a.entries[+btn.getAttribute('data-entry')];
     const set = en.sets[+btn.getAttribute('data-set')];
     const field = btn.getAttribute('data-field');
@@ -857,6 +974,7 @@ function handleClick(e) {
         if (next) startTimer(state.settings.rest[ex.id] != null ? state.settings.rest[ex.id] : ex.rest,
           'Next: ' + EX[next.exId].name);
       }
+      scrollToNextSet(a, ei, si);
     }
   }
   else if (act === 'toggle-note' && a) {
@@ -903,10 +1021,28 @@ function handleClick(e) {
   }
   else if (act === 'toggle') {
     const key = btn.getAttribute('data-key');
-    state.settings[key] = !state.settings[key]; save(); render();
+    state.settings[key] = key === 'keepAwake' ? state.settings[key] === false : !state.settings[key];
+    save(); render(); syncWakeLock();
   }
   else if (act === 'rest-preset') {
     state.settings.rest[btn.getAttribute('data-ex')] = +btn.getAttribute('data-sec');
+    save(); render();
+  }
+  else if (act === 'edit-value' && a) {
+    const en = a.entries[+btn.getAttribute('data-entry')];
+    const set = en.sets[+btn.getAttribute('data-set')];
+    const field = btn.getAttribute('data-field');
+    const ex = EX[en.exId];
+    const label = field === 'weight' ? 'Weight (' + ex.unit + ')' : 'Reps';
+    const raw = prompt(label, String(set[field] || 0));
+    if (raw != null) {
+      const v = clampStepValue(field, raw);
+      if (v != null) { set[field] = v; save(); render(); }
+      else toast('Enter a number.');
+    }
+  }
+  else if (act === 'backup-dismiss') {
+    state.settings.backupSnoozedUntil = Date.now() + 14 * 86400000;
     save(); render();
   }
   else if (act === 'check-update') checkForUpdate(btn);
@@ -920,6 +1056,47 @@ function handleClick(e) {
     }
   }
 }
+/* Long-press a stepper to repeat (accelerating). A normal tap still goes
+   through the click handler; a fired long-press suppresses that click. */
+let longPress = null;
+let suppressStepClick = false;
+document.getElementById('view').addEventListener('pointerdown', (e) => {
+  const btn = e.target.closest('[data-action="step"]');
+  if (!btn || !state.active) return;
+  const ei = +btn.getAttribute('data-entry'), si = +btn.getAttribute('data-set');
+  const field = btn.getAttribute('data-field'), delta = +btn.getAttribute('data-delta');
+  let repeats = 0;
+  const apply = () => {
+    if (!state.active) return;
+    const set = state.active.entries[ei].sets[si];
+    set[field] = Math.max(0, (set[field] || 0) + delta);
+    const val = btn.parentElement.querySelector('.val b');
+    if (val) val.textContent = set[field];
+    save();
+  };
+  const tick = () => {
+    repeats++;
+    apply();
+    longPress.timer = setTimeout(tick, Math.max(50, 150 - repeats * 12));
+  };
+  longPress = { timer: setTimeout(() => { suppressStepClick = true; tick(); }, 380) };
+});
+['pointerup', 'pointercancel'].forEach((ev) =>
+  window.addEventListener(ev, () => {
+    if (longPress) {
+      clearTimeout(longPress.timer); longPress = null;
+      if (suppressStepClick) {
+        render();
+        /* The click that follows pointerup consumes the suppress flag; if
+           re-rendering detached the button so no click arrives, clear it
+           shortly after so the next genuine tap is not swallowed. */
+        setTimeout(() => { suppressStepClick = false; }, 400);
+      }
+    }
+  }));
+document.getElementById('view').addEventListener('contextmenu', (e) => {
+  if (e.target.closest('.stepper')) e.preventDefault(); /* no iOS callout on long-press */
+});
 document.getElementById('view').addEventListener('change', (e) => {
   const el = e.target;
   if (el.id === 'import-file' && el.files[0]) { importJSON(el.files[0]); return; }
