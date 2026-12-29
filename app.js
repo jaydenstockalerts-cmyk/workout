@@ -5,7 +5,7 @@
    flash are the reliable timer alerts on iPhone. Vibration calls are kept
    for Android/other browsers and fail silently on iOS. */
 
-const APP_VERSION = 'v8'; /* shown in Settings; bump with sw.js CACHE_VERSION */
+const APP_VERSION = 'v9'; /* shown in Settings; bump with sw.js CACHE_VERSION */
 
 /* ================= Exercise catalog ================= */
 const BAND_LEVELS = ['Light', 'Medium', 'Heavy', 'Extra Heavy'];
@@ -254,7 +254,13 @@ let openNotes = new Set();
 let audioCtx = null;
 
 function save() {
-  try { localStorage.setItem(LS_KEY, JSON.stringify(state)); }
+  try {
+    /* An unstarted preview is view-only: never persist it, so leaving or
+       closing the app without checking a set logs nothing. */
+    const toSave = (state.active && !state.active.startedAt)
+      ? Object.assign({}, state, { active: null }) : state;
+    localStorage.setItem(LS_KEY, JSON.stringify(toSave));
+  }
   catch (err) { toast('Storage full — export a backup in Settings.'); }
 }
 function esc(s) {
@@ -321,14 +327,22 @@ function buildSession(kind) {
         weight: pre.weight, reps: pre.repTarget, rir: null, done: false,
         band: pre.band, variation: pre.variation, seconds: 0 })) };
   });
-  return { id: 's' + Date.now(), kind, date: todayStr(), startedAt: Date.now(),
+  return { id: 's' + Date.now(), kind, date: todayStr(), startedAt: null,
     finishedAt: null, altUsed: kind === 'push' ? altId : null, entries };
 }
-function startWorkout(kind) {
+function viewWorkout(kind) {
+  /* Opens a preview only: no timer, no wake lock, nothing persisted
+     until the workout actually begins (Start button or first check). */
   if (state.active) { currentTab = 'today'; render(); return; }
   state.active = buildSession(kind);
-  save(); render();
+  render();
   window.scrollTo(0, 0);
+}
+function beginWorkout() {
+  const a = state.active;
+  if (!a || a.startedAt) return;
+  a.startedAt = Date.now();
+  save(); syncWakeLock(); updateHeader();
 }
 function finishWorkout() {
   const a = state.active; if (!a) return;
@@ -348,7 +362,7 @@ function finishWorkout() {
   if (lastPush && lastPush.sets[0]) state.settings.pushupVariation = lastPush.sets[0].variation;
   state.sessions.push(a);
   state.active = null; save(); stopTimer();
-  const mins = Math.max(1, Math.round((a.finishedAt - a.startedAt) / 60000));
+  const mins = a.startedAt ? Math.max(1, Math.round((a.finishedAt - a.startedAt) / 60000)) : 1;
   const setsDone = a.entries.reduce((n, en) => n + en.sets.filter((s) => s.done).length, 0);
   showModal('<h2>' + (a.kind === 'push' ? 'Push' : 'Pull') + ' complete 💪</h2>' +
     '<p class="muted">Nice work. Next ' + a.kind + ' session is already loaded with your targets.</p>' +
@@ -415,7 +429,7 @@ function tickTimer() {
 /* ---------- Screen wake lock during workouts ---------- */
 let wakeLock = null;
 async function acquireWakeLock() {
-  if (!state.active || state.settings.keepAwake === false) return;
+  if (!state.active || !state.active.startedAt || state.settings.keepAwake === false) return;
   if (!('wakeLock' in navigator) || document.visibilityState !== 'visible') return;
   if (wakeLock) return;
   try {
@@ -427,7 +441,7 @@ function releaseWakeLock() {
   if (wakeLock) { const wl = wakeLock; wakeLock = null; wl.release().catch(() => {}); }
 }
 function syncWakeLock() {
-  if (state.active && state.settings.keepAwake !== false) acquireWakeLock();
+  if (state.active && state.active.startedAt && state.settings.keepAwake !== false) acquireWakeLock();
   else releaseWakeLock();
 }
 document.addEventListener('visibilitychange', () => {
@@ -439,12 +453,13 @@ function updateHeader() {
   const wp = document.getElementById('workout-progress');
   if (state.active) {
     el.classList.remove('hidden');
-    el.textContent = fmtClock((Date.now() - state.active.startedAt) / 1000);
+    el.textContent = state.active.startedAt ? fmtClock((Date.now() - state.active.startedAt) / 1000) : '0:00';
     const total = state.active.entries.reduce((n, en) => n + en.sets.length, 0);
     const done = state.active.entries.reduce((n, en) => n + en.sets.filter((x) => x.done).length, 0);
     wp.classList.remove('hidden');
     document.getElementById('wp-label').textContent =
-      (state.active.kind === 'push' ? 'Push' : 'Pull') + ' workout';
+      (state.active.kind === 'push' ? 'Push' : 'Pull') + ' workout' +
+      (state.active.startedAt ? '' : ' · preview');
     document.getElementById('wp-count').textContent = done + '/' + total + ' sets';
     document.getElementById('wp-fill').style.width = (total ? (done / total) * 100 : 0) + '%';
   } else { el.classList.add('hidden'); wp.classList.add('hidden'); }
@@ -601,8 +616,8 @@ function todayHTML() {
   let cta = '';
   if (kind === 'rest') {
     cta = '<p class="eyebrow">Sunday</p><h2>Rest day 😴</h2><p class="plan-line">Sunday is off. Growth happens between sessions — eat, sleep, come back Monday.</p>' +
-      '<div class="stat-row"><button class="secondary-cta" data-action="start" data-kind="push">Do Push anyway</button>' +
-      '<button class="secondary-cta" data-action="start" data-kind="pull">Do Pull anyway</button></div>';
+      '<div class="stat-row"><button class="secondary-cta" data-action="view" data-kind="push">View Push workout</button>' +
+      '<button class="secondary-cta" data-action="view" data-kind="pull">View Pull workout</button></div>';
   } else {
     const doneToday = state.sessions.some((s) => s.date === todayStr() && s.kind === kind);
     cta = '<p class="eyebrow">' + (doneToday ? 'Completed today' : 'Today\'s workout') + '</p><h2>' +
@@ -611,10 +626,10 @@ function todayHTML() {
         ? 'Bench · ' + (state.altNext === 'incline' ? 'Incline press' : 'Overhead press') + ' · lateral/tricep superset · push-ups'
         : 'Rows · band pulldown · rear delt/curl superset · hammer curls' +
           ((now.getDay() === 2 || now.getDay() === 6) ? ' · core' : '')) + '</p>' +
-      '<button class="big-cta" data-action="start" data-kind="' + kind + '">' +
-      (doneToday ? 'Train ' + kind + ' again' : 'Start ' + kind + ' workout') + '</button>' +
-      '<p style="margin-top:10px"><button class="secondary-cta" data-action="start" data-kind="' +
-      (kind === 'push' ? 'pull' : 'push') + '">Switch to ' + (kind === 'push' ? 'Pull' : 'Push') + ' instead</button></p>';
+      '<button class="big-cta" data-action="view" data-kind="' + kind + '">' +
+      (doneToday ? 'View today\'s workout again' : 'View today\'s workout') + '</button>' +
+      '<p style="margin-top:10px"><button class="secondary-cta" data-action="view" data-kind="' +
+      (kind === 'push' ? 'pull' : 'push') + '">View ' + (kind === 'push' ? 'Pull' : 'Push') + ' instead</button></p>';
   }
   const backupBanner = backupNudgeDue(state.settings, state.sessions)
     ? '<section class="card backup-banner"><p class="eyebrow">Backup</p>' +
@@ -644,7 +659,13 @@ function lastLineHTML(ex, pre) {
 function workoutHTML() {
   const a = state.active;
   let html = '<div class="workout-head"><h2>' + (a.kind === 'push' ? 'Push' : 'Pull') + '</h2>' +
-    '<div class="hint">Check a set to start<br>your rest timer</div></div>';
+    '<div class="hint">' + (a.startedAt ? 'Check a set to start<br>your rest timer'
+      : 'Just looking — timer starts<br>on your first checked set') + '</div></div>';
+  if (!a.startedAt) {
+    html += '<div class="preview-bar"><button class="text-btn" data-action="close-preview">← Back</button>' +
+      '<span class="preview-note">Preview — nothing is logged yet</span>' +
+      '<button class="secondary-cta preview-start" data-action="begin">Start workout</button></div>';
+  }
   a.entries.forEach((en, ei) => {
     const ex = EX[en.exId];
     const pre = en.prefill || computePrefill(ex, state.sessions, state.settings, state.choices[ex.id]);
@@ -701,8 +722,13 @@ function workoutHTML() {
     }
     html += '</section>';
   });
-  html += '<button class="big-cta" data-action="finish">Finish workout</button>' +
-    '<p style="margin-top:10px"><button class="secondary-cta danger" data-action="discard">Discard workout</button></p>';
+  if (a.startedAt) {
+    html += '<button class="big-cta" data-action="finish">Finish workout</button>' +
+      '<p style="margin-top:10px"><button class="secondary-cta danger" data-action="discard">Discard workout</button></p>';
+  } else {
+    html += '<button class="big-cta" data-action="begin">Start workout</button>' +
+      '<p style="margin-top:10px"><button class="secondary-cta" data-action="close-preview">Close preview</button></p>';
+  }
   return html;
 }
 function setRowHTML(ex, ei, si, s, isCurrent, pre) {
@@ -770,7 +796,7 @@ function historyHTML() {
   let html = '<div class="workout-head"><h2>History</h2><div class="hint">Tap a session to<br>view or edit it</div></div>';
   state.sessions.slice().reverse().forEach((s) => {
     const setsDone = s.entries.reduce((n, en) => n + en.sets.filter((x) => x.done).length, 0);
-    const mins = s.finishedAt ? Math.max(1, Math.round((s.finishedAt - s.startedAt) / 60000)) : '—';
+    const mins = (s.finishedAt && s.startedAt) ? Math.max(1, Math.round((s.finishedAt - s.startedAt) / 60000)) : '—';
     html += '<section class="card history-item"><button class="history-head" data-action="toggle-history" data-id="' + s.id + '">' +
       '<span><b>' + (s.kind === 'push' ? 'Push' : 'Pull') + '</b> · ' + esc(s.date) +
       '<br><span class="muted small">' + setsDone + ' sets · ' + mins + ' min</span></span><span>' +
@@ -924,7 +950,11 @@ function handleClick(e) {
   const act = btn.getAttribute('data-action');
   const a = state.active;
   if (act === 'close-modal') closeModal();
-  else if (act === 'start') { ensureAudio(); startWorkout(btn.getAttribute('data-kind')); }
+  else if (act === 'view') { viewWorkout(btn.getAttribute('data-kind')); }
+  else if (act === 'begin') { ensureAudio(); beginWorkout(); render(); toast('Workout started — timer running.'); }
+  else if (act === 'close-preview') {
+    if (a && !a.startedAt) { state.active = null; render(); window.scrollTo(0, 0); }
+  }
   else if (act === 'finish') finishWorkout();
   else if (act === 'discard') {
     if (confirm('Discard this workout and its logged sets?')) {
@@ -956,7 +986,9 @@ function handleClick(e) {
     ensureAudio();
     const ei = +btn.getAttribute('data-entry'); const si = +btn.getAttribute('data-set');
     const en = a.entries[ei]; const ex = EX[en.exId]; const set = en.sets[si];
-    set.done = !set.done; save(); render();
+    set.done = !set.done;
+    if (set.done) beginWorkout(); /* first checked set starts timer + wake lock */
+    save(); render();
     if (set.done) {
       let startRest = true; let label = 'Next: ' + ex.name + ' set ' + (si + 2);
       if (ex.superset) {
