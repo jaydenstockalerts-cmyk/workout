@@ -3,7 +3,7 @@
    Bump CACHE_VERSION on every deploy, in sync with APP_VERSION in app.js
    and version.json (the self-healing update check compares those).
    Workout logs live in localStorage and are NEVER touched by updates. */
-const CACHE_VERSION = 'ubw-v11';
+const CACHE_VERSION = 'ubw-v12';
 const APP_SHELL = [
   './',
   './index.html',
