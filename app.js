@@ -5,7 +5,7 @@
    flash are the reliable timer alerts on iPhone. Vibration calls are kept
    for Android/other browsers and fail silently on iOS. */
 
-const APP_VERSION = 'v12'; /* shown in Settings; keep in sync with sw.js CACHE_VERSION and version.json */
+const APP_VERSION = 'v13'; /* shown in Settings; keep in sync with sw.js CACHE_VERSION and version.json */
 
 /* ================= Exercise catalog ================= */
 const BAND_LEVELS = ['Light', 'Medium', 'Heavy', 'Extra Heavy'];
@@ -14,46 +14,46 @@ const PUSHUP_VARIATIONS = ['Board — chest grip', 'Board — triceps grip', 'Bo
 
 const EXERCISES = [
   { id:'bench', name:'DB Bench Press', day:'push', sets:4, repLow:6, repHigh:10, startWeight:35,
-    unit:'lb ea', rest:30, demo:'bench', muscles:'Chest · front delts · triceps',
+    unit:'lb ea', rest:90, demo:'bench', muscles:'Chest · front delts · triceps',
     cues:['Feet planted, shoulder blades pinched into the bench.','Lower the dumbbells to chest level with a deep stretch, elbows ~45–75°.','Press up and slightly together; control the way down.'] },
   { id:'incline', name:'Incline DB Press', day:'push', alt:'overhead', sets:3, repLow:8, repHigh:12, startWeight:30,
-    unit:'lb ea', rest:30, demo:'incline', muscles:'Upper chest · front delts · triceps',
+    unit:'lb ea', rest:60, demo:'incline', muscles:'Upper chest · front delts · triceps',
     cues:['Bench at ~30°, not steeper.','Deep stretch at the bottom, wrists stacked over elbows.','Stop a rep or two shy of failure.'] },
   { id:'overhead', name:'Seated DB Overhead Press', day:'push', alt:'incline', sets:3, repLow:8, repHigh:12, startWeight:25,
-    unit:'lb ea', rest:30, demo:'overhead', muscles:'Shoulders · triceps',
+    unit:'lb ea', rest:60, demo:'overhead', muscles:'Shoulders · triceps',
     cues:['Sit tall, ribs down, glutes squeezed.','Start at ear height, press to lockout overhead.','No leaning back to turn it into an incline press.'] },
   { id:'chestfly', name:'Band Chest Fly', day:'push', sets:2, repLow:12, repHigh:20, startWeight:0,
-    unit:'band', rest:30, band:true, demo:'chestfly', muscles:'Chest (stretch)',
+    unit:'band', rest:45, band:true, demo:'chestfly', muscles:'Chest (stretch)',
     cues:['Anchor the band behind you at chest height, step forward into a split stance.','Slight elbow bend locked in — hug wide, then squeeze hands together in front of your chest.','Chase the deep stretch at the back; slow 2–3s return, ribs down.'] },
   { id:'lateral', name:'DB Lateral Raises', day:'push', sets:3, repLow:12, repHigh:20, startWeight:10,
-    unit:'lb ea', rest:30, small:true, superset:'push-super', demo:'lateral', muscles:'Side delts',
+    unit:'lb ea', rest:60, small:true, superset:'push-super', demo:'lateral', muscles:'Side delts',
     cues:['Slight bend in the elbows, lead with the elbows.','Raise to shoulder height, pinkies slightly up.','Slow 2–3s lowering; no swinging.'] },
   { id:'tricep', name:'DB Overhead Tricep Extension', day:'push', sets:3, repLow:10, repHigh:15, startWeight:25,
-    unit:'one DB', rest:30, superset:'push-super', demo:'tricep', muscles:'Triceps (long head)',
+    unit:'one DB', rest:60, superset:'push-super', demo:'tricep', muscles:'Triceps (long head)',
     cues:['One dumbbell, both hands, elbows pointing forward.','Lower behind your head for a full stretch.','Keep upper arms still; only forearms move.'] },
   { id:'pushup', name:'Push-Ups', day:'push', sets:2, repLow:1, repHigh:20, startWeight:0,
-    unit:'BW', rest:30, bodyweight:true, demo:'pushup', muscles:'Chest · triceps · shoulders',
+    unit:'BW', rest:45, bodyweight:true, demo:'pushup', muscles:'Chest · triceps · shoulders',
     cues:['Stop 1 rep shy of failure on each set.','Full range: chest to board/floor, lock out at top.','Rotate board grips between sessions.'] },
   { id:'bandcrunch', name:'Band Kneeling Crunch', day:'push', sets:2, repLow:10, repHigh:15, startWeight:0,
     unit:'band', rest:30, band:true, demo:'bandcrunch', muscles:'Abs (loaded spinal flexion)',
     cues:['Anchor the band high (door/top of rack), kneel facing away, hands by your ears holding the band.','Curl ribs down toward pelvis — round your spine, do not just bow at the hips.','Exhale hard at the bottom, stretch tall at the top; hips stay still.'] },
   { id:'row', name:'Chest-Supported DB Row', day:'pull', sets:4, repLow:8, repHigh:12, startWeight:35,
-    unit:'lb ea', rest:30, demo:'row', muscles:'Mid-back · lats · rear delts · biceps',
+    unit:'lb ea', rest:90, demo:'row', muscles:'Mid-back · lats · rear delts · biceps',
     cues:['Chest glued to the incline bench, feet braced.','Pull elbows back and slightly out, squeeze shoulder blades.','Full stretch at the bottom every rep.'] },
   { id:'pulldown', name:'Kneeling Band Lat Pulldown', day:'pull', sets:3, repLow:10, repHigh:15, startWeight:0,
-    unit:'band', rest:30, band:true, demo:'pulldown', muscles:'Lats · biceps',
+    unit:'band', rest:60, band:true, demo:'pulldown', muscles:'Lats · biceps',
     cues:['Anchor high, kneel tall, slight lean back.','Pull elbows down to your ribs, chest up.','Full stretch overhead at the top of each rep.'] },
   { id:'straightarm', name:'Straight-Arm Band Pulldown', day:'pull', sets:2, repLow:12, repHigh:20, startWeight:0,
-    unit:'band', rest:30, band:true, demo:'straightarm', muscles:'Lats (stretch)',
+    unit:'band', rest:45, band:true, demo:'straightarm', muscles:'Lats (stretch)',
     cues:['Anchor high, step back, hinge slightly with arms long overhead.','Keep elbows nearly straight; sweep hands down to your thighs like closing a car trunk.','Feel the lats stretch at the top; ribs down, no swinging.'] },
   { id:'rearfly', name:'Chest-Supported Rear Delt Fly', day:'pull', sets:3, repLow:12, repHigh:20, startWeight:10,
-    unit:'lb ea', rest:30, small:true, superset:'pull-super', demo:'rearfly', muscles:'Rear delts · upper back',
+    unit:'lb ea', rest:60, small:true, superset:'pull-super', demo:'rearfly', muscles:'Rear delts · upper back',
     cues:['Chest on incline bench, slight elbow bend.','Open arms wide like a reverse hug.','Light weight, slow lowering, no shrugging.'] },
   { id:'inclinecurl', name:'Incline DB Curl', day:'pull', sets:3, repLow:8, repHigh:12, startWeight:15,
-    unit:'lb ea', rest:30, small:true, superset:'pull-super', demo:'curl', muscles:'Biceps (long head)',
+    unit:'lb ea', rest:60, small:true, superset:'pull-super', demo:'curl', muscles:'Biceps (long head)',
     cues:['Bench ~45–60°, arms hang behind your torso.','Curl without swinging or drifting elbows forward.','Full stretch at the bottom every rep.'] },
   { id:'hammer', name:'Hammer Curls', day:'pull', sets:3, repLow:10, repHigh:15, startWeight:20,
-    unit:'lb ea', rest:30, small:true, demo:'hammer', muscles:'Biceps · brachialis · forearms',
+    unit:'lb ea', rest:45, small:true, demo:'hammer', muscles:'Biceps · brachialis · forearms',
     cues:['Neutral grip, elbows pinned to your sides.','Curl across slightly toward the opposite shoulder.','Control the lowering; no body English.'] },
   { id:'reversecrunch', name:'Reverse Crunch', day:'pull', sets:2, repLow:12, repHigh:20, startWeight:0,
     unit:'BW', rest:30, repsOnly:true, demo:'reversecrunch', muscles:'Abs (posterior pelvic tilt)',
@@ -228,12 +228,15 @@ function clampStepValue(field, raw) {
   if (field === 'weight') return Math.min(200, Math.max(0, Math.round(n / 5) * 5));
   return Math.min(300, Math.max(0, Math.round(n))); /* reps / seconds */
 }
-/* One-time v12 migration: Jayden trains with 30s rests, so force every
-   exercise rest to 30 once; the flag makes later manual changes stick. */
-function applyRest30Migration(settings) {
-  if (!settings || settings.rest30Migrated) return false;
+/* One-time v13 migration: set every exercise rest to the recommended
+   catalog default (90s compounds, 60s secondary/supersets, 45s isolation,
+   30s abs) once, superseding the v12 all-30s migration. The flag makes
+   later manual Settings changes stick. */
+function applyRestRecMigration(settings) {
+  if (!settings || settings.restRecMigrated) return false;
   settings.rest = settings.rest || {};
-  EXERCISES.forEach((e) => { settings.rest[e.id] = 30; });
+  EXERCISES.forEach((e) => { settings.rest[e.id] = e.rest; });
+  settings.restRecMigrated = true;
   settings.rest30Migrated = true;
   return true;
 }
@@ -253,7 +256,7 @@ function shouldAttemptUpdate(server, current, attempted) {
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = { EXERCISES, EX, BAND_LEVELS, PUSHUP_VARIATIONS, extendedTop,
     lastEntryFor, allSetsAtTop, effectiveTop, computePrefill, trendFor, exerciseStats, DAY_KIND,
-    beatTarget, backupNudgeDue, clampStepValue, applyRest30Migration, PUSH_ORDER, PULL_ORDER, versionNum, isNewerVersion, shouldAttemptUpdate };
+    beatTarget, backupNudgeDue, clampStepValue, applyRestRecMigration, PUSH_ORDER, PULL_ORDER, versionNum, isNewerVersion, shouldAttemptUpdate };
 }
 
 /* ================= Browser app ================= */
@@ -267,7 +270,7 @@ function defaultState() {
   return { schema: SCHEMA_VERSION, sessions: [], active: null, altNext: 'incline',
     choices: {}, notes: {},
     settings: { increment: 5, sound: true, vibrate: true, keepAwake: true,
-      lastExportAt: null, backupSnoozedUntil: 0, chartMetric: 'volume', rest30Migrated: true, rest, startWeights,
+      lastExportAt: null, backupSnoozedUntil: 0, chartMetric: 'volume', rest30Migrated: true, restRecMigrated: true, rest, startWeights,
       bandLevel: 'Medium', pushupVariation: PUSHUP_VARIATIONS[0] } };
 }
 function migrate(state) {
@@ -278,10 +281,10 @@ function migrate(state) {
   state.sessions = Array.isArray(state.sessions) ? state.sessions : [];
   state.choices = state.choices || {}; state.notes = state.notes || {};
   state.altNext = state.altNext === 'overhead' ? 'overhead' : 'incline';
-  const hadRest30 = !!(state.settings && state.settings.rest30Migrated);
+  const hadRestRec = !!(state.settings && state.settings.restRecMigrated);
   state.settings = Object.assign({}, d.settings, state.settings || {});
   state.settings.rest = Object.assign({}, d.settings.rest, state.settings.rest || {});
-  if (!hadRest30) { state.settings.rest30Migrated = false; applyRest30Migration(state.settings); }
+  if (!hadRestRec) { state.settings.restRecMigrated = false; applyRestRecMigration(state.settings); }
   state.settings.startWeights = Object.assign({}, d.settings.startWeights, state.settings.startWeights || {});
   return state;
 }
