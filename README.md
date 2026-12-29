@@ -58,9 +58,9 @@ plenty) and keep it somewhere safe. Restore anytime with **Import backup**.
 Edit files, push to `main`, and **bump all three version markers in sync**
 (e.g. v10 → v11):
 
-1. `CACHE_VERSION` in `sw.js` (`ubw-v13`)
-2. `APP_VERSION` in `app.js` (`v13`)
-3. `version` in `version.json` (`v13`)
+1. `CACHE_VERSION` in `sw.js` (`ubw-v14`)
+2. `APP_VERSION` in `app.js` (`v14`)
+3. `version` in `version.json` (`v14`)
 
 The app checks `version.json` (fetched no-store) on open/foreground and via
 Settings → Check for update. If the server version is newer but the service
