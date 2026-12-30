@@ -17,6 +17,11 @@ HTML/CSS/JS, no build step, no dependencies.
   locking the phone doesn't drift the clock.
 - Animated exercise demos (inline SVG, no external GIFs) with form cues.
 - Progress charts, PRs, history with edit/delete, JSON/CSV export, JSON import.
+- Gamification (v19), all derived from logged history so it recomputes if
+  history is edited: XP + levels/titles, 20 achievements with a trophy
+  shelf, a rotating boss challenge per 6-workout cycle (+300 XP on kill),
+  beat-your-ghost pace line during workouts, PR/level-up/boss confetti
+  (toggle in Settings; respects prefers-reduced-motion).
 - Logs persist in `localStorage` on the device and survive app updates.
 
 ## Deploy to GitHub Pages
