@@ -5,7 +5,7 @@
    flash are the reliable timer alerts on iPhone. Vibration calls are kept
    for Android/other browsers and fail silently on iOS. */
 
-const APP_VERSION = 'v18'; /* shown in Settings; keep in sync with sw.js CACHE_VERSION and version.json */
+const APP_VERSION = 'v19'; /* shown in Settings; keep in sync with sw.js CACHE_VERSION and version.json */
 
 /* ================= Exercise catalog ================= */
 const BAND_LEVELS = ['Light', 'Medium', 'Heavy', 'Extra Heavy'];
@@ -371,11 +371,311 @@ function projectSchedule(state, sessions, today) {
   return out;
 }
 
+/* ---------- Gamification (pure, derived from history) ----------
+   XP, levels, achievements, boss fights and the ghost race are all
+   computed deterministically from logged sessions — there is no separate
+   ledger to desync, so editing/deleting history recomputes everything,
+   and existing history earns retroactive XP/badges.
+   XP: per done set 10 + work bonus (workScore/75, cap +15), +50 for a
+   fully completed workout, +25 per PR set, +40 per move-up earned,
+   +300 per boss kill. workScore = weight x reps, or reps x 15 for
+   band/bodyweight work so fly/push-ups/abs count too. */
+const LEVEL_TITLES = ['Rookie', 'Gym Regular', 'Grinder', 'Plate Loader', 'Volume Goblin',
+  'Pump Chaser', 'Ironclad', 'Swole Scholar', 'Apex Lifter', 'Titan of the Upper Body'];
+function xpForLevel(level) { /* cumulative XP to reach this level */
+  const n = Math.max(0, level - 1);
+  return 250 * n + 75 * n * n;
+}
+function levelForXP(xp) {
+  xp = Math.max(0, Math.floor(xp || 0));
+  let level = 1;
+  while (xpForLevel(level + 1) <= xp) level++;
+  const floor = xpForLevel(level), ceil = xpForLevel(level + 1);
+  return { level, title: LEVEL_TITLES[Math.min(level, LEVEL_TITLES.length) - 1],
+    xp, into: xp - floor, need: ceil - floor, nextAt: ceil,
+    progress: ceil > floor ? (xp - floor) / (ceil - floor) : 0 };
+}
+function setWorkScore(ex, set) {
+  const reps = set.reps || 0;
+  return (set.weight || 0) > 0 ? (set.weight || 0) * reps : reps * 15;
+}
+function setXP(ex, set) {
+  return 10 + Math.min(15, Math.floor(setWorkScore(ex, set) / 75));
+}
+function sessionSets(session) { /* flattened done sets in entry order */
+  const out = [];
+  (session.entries || []).forEach((en) => {
+    const ex = EX[en.exId]; if (!ex) return;
+    doneSets(en).forEach((set) => out.push({ ex, set }));
+  });
+  return out;
+}
+function sessionWorkScore(session) {
+  return sessionSets(session).reduce((a, x) => a + setWorkScore(x.ex, x.set), 0);
+}
+function sortedSessions(sessions) {
+  return (sessions || []).filter((s) => s && s.date && Array.isArray(s.entries))
+    .slice().sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1
+      : (a.finishedAt || 0) - (b.finishedAt || 0));
+}
+/* Group sessions into rolling cycles: every 6 distinct workout dates is
+   one cycle (the schedule advances once per day), matching the rolling
+   Push/Pull x3 + Rest sequence. */
+function cycleGroups(sessions) {
+  const list = sortedSessions(sessions);
+  const dates = [];
+  list.forEach((s) => { if (dates.indexOf(s.date) < 0) dates.push(s.date); });
+  const groups = [];
+  dates.forEach((date, i) => {
+    const idx = Math.floor(i / 6);
+    if (!groups[idx]) groups[idx] = { index: idx, dates: [], sessions: [] };
+    groups[idx].dates.push(date);
+  });
+  list.forEach((s) => {
+    const idx = Math.floor(dates.indexOf(s.date) / 6);
+    if (groups[idx]) groups[idx].sessions.push(s);
+  });
+  return groups;
+}
+const BOSS_TEMPLATES = [
+  { id: 'volume', name: 'The Plateau', unit: 'lb·reps',
+    desc: 'Total weighted volume this cycle',
+    metric: (ss) => ss.reduce((a, s) => a + sessionSets(s)
+      .reduce((b, x) => b + (x.set.weight || 0) * (x.set.reps || 0), 0), 0),
+    fallback: 24000 },
+  { id: 'bigthree', name: 'Sir Skips-Legs', unit: 'lb·reps',
+    desc: 'Bench + row volume this cycle (beat last cycle by 5%)',
+    metric: (ss) => ss.reduce((a, s) => a + sessionSets(s)
+      .filter((x) => x.ex.id === 'bench' || x.ex.id === 'row')
+      .reduce((b, x) => b + (x.set.weight || 0) * (x.set.reps || 0), 0), 0),
+    fallback: 8000, scale: 1.05 },
+  { id: 'reps', name: 'The Rep Reaper', unit: 'reps',
+    desc: 'Total reps logged this cycle',
+    metric: (ss) => ss.reduce((a, s) => a + sessionSets(s)
+      .reduce((b, x) => b + (x.set.reps || 0), 0), 0),
+    fallback: 1350 },
+  { id: 'abs', name: 'Captain Core', unit: 'abs reps',
+    desc: 'Crunch + reverse crunch reps this cycle',
+    metric: (ss) => ss.reduce((a, s) => a + sessionSets(s)
+      .filter((x) => x.ex.id === 'weightedcrunch' || x.ex.id === 'reversecrunch' || x.ex.id === 'bandcrunch')
+      .reduce((b, x) => b + (x.set.reps || 0), 0), 0),
+    fallback: 160 },
+  { id: 'arms', name: 'The Curl Bro', unit: 'curl reps',
+    desc: 'Incline + hammer curl reps this cycle',
+    metric: (ss) => ss.reduce((a, s) => a + sessionSets(s)
+      .filter((x) => x.ex.id === 'inclinecurl' || x.ex.id === 'hammer')
+      .reduce((b, x) => b + (x.set.reps || 0), 0), 0),
+    fallback: 190 },
+  { id: 'sets', name: 'The Consistency Kraken', unit: 'sets',
+    desc: 'Total sets completed this cycle',
+    metric: (ss) => ss.reduce((a, s) => a + sessionSets(s).length, 0),
+    fallback: 110 }
+];
+/* One boss per cycle, rotating templates. Target scales from the best
+   prior cycle's metric (x template scale, default +2%) so it stays a
+   stretch; with no baseline it uses a sensible default. Baseline uses
+   only prior cycles, so the target never moves mid-cycle. */
+function bossForCycle(cycleIndex, priorSessions) {
+  const t = BOSS_TEMPLATES[((cycleIndex % BOSS_TEMPLATES.length) + BOSS_TEMPLATES.length) %
+    BOSS_TEMPLATES.length];
+  let target = t.fallback;
+  const prior = cycleGroups(priorSessions || []);
+  if (prior.length) {
+    const best = Math.max.apply(null, prior.map((g) => t.metric(g.sessions)));
+    if (best > 0) target = Math.max(1, Math.round(best * (t.scale || 1.02)));
+  }
+  return { templateId: t.id, name: t.name, desc: t.desc, unit: t.unit,
+    target, cycleIndex };
+}
+function bossDamage(boss, cycleSessions) {
+  const t = BOSS_TEMPLATES.find((x) => x.id === boss.templateId) || BOSS_TEMPLATES[0];
+  return t.metric(cycleSessions || []);
+}
+/* Longest run of workout days; a 2-day gap only continues the run when
+   it lands right after a completed 6-workout cycle (the rest day). */
+function maxStreak(sessions) {
+  const dates = [];
+  sortedSessions(sessions).forEach((s) => { if (dates.indexOf(s.date) < 0) dates.push(s.date); });
+  let best = 0, run = 0, prev = null;
+  dates.forEach((date) => {
+    if (!prev) run = 1;
+    else {
+      const gap = Math.round((Date.parse(date + 'T12:00:00') -
+        Date.parse(prev + 'T12:00:00')) / 86400000);
+      if (gap === 1) run++;
+      else if (gap === 2 && run % 6 === 0) run++;
+      else run = 1;
+    }
+    best = Math.max(best, run); prev = date;
+  });
+  return best;
+}
+const ACHIEVEMENTS = [
+  { id: 'first-workout', icon: '🌱', name: 'First Rep', desc: 'Log your first workout',
+    test: (g) => g.workouts >= 1 },
+  { id: 'first-cycle', icon: '🔁', name: 'Full Cycle', desc: 'Complete a 6-workout cycle',
+    test: (g) => g.cyclesDone >= 1 },
+  { id: 'workouts-10', icon: '🔟', name: 'Double Digits', desc: '10 workouts logged',
+    test: (g) => g.workouts >= 10 },
+  { id: 'workouts-25', icon: '🥉', name: 'Quarter Century', desc: '25 workouts logged',
+    test: (g) => g.workouts >= 25 },
+  { id: 'workouts-50', icon: '🥈', name: 'Half Hundred', desc: '50 workouts logged',
+    test: (g) => g.workouts >= 50 },
+  { id: 'workouts-100', icon: '🥇', name: 'Centurion', desc: '100 workouts logged',
+    test: (g) => g.workouts >= 100 },
+  { id: 'first-pr', icon: '⭐', name: 'PR Breaker', desc: 'Set your first personal record',
+    test: (g) => g.prCount >= 1 },
+  { id: 'pr-10', icon: '🌟', name: 'Record Machine', desc: 'Set 10 personal records',
+    test: (g) => g.prCount >= 10 },
+  { id: 'streak-7', icon: '🔥', name: 'On Fire', desc: '7-workout streak',
+    test: (g) => g.maxStreak >= 7 },
+  { id: 'streak-14', icon: '☄️', name: 'Meteor', desc: '14-workout streak',
+    test: (g) => g.maxStreak >= 14 },
+  { id: 'streak-30', icon: '🌋', name: 'Unstoppable', desc: '30-workout streak',
+    test: (g) => g.maxStreak >= 30 },
+  { id: 'volume-50k', icon: '🏋️', name: '50K Club', desc: '50,000 lb·reps total volume',
+    test: (g) => g.totalVolume >= 50000 },
+  { id: 'volume-250k', icon: '🚚', name: 'Quarter Million', desc: '250,000 lb·reps total volume',
+    test: (g) => g.totalVolume >= 250000 },
+  { id: 'volume-1m', icon: '🐘', name: 'Million Pound Club', desc: '1,000,000 lb·reps total volume',
+    test: (g) => g.totalVolume >= 1000000 },
+  { id: 'all-moveup', icon: '📈', name: 'Everything Up', desc: 'Move up in weight/band on every exercise slot',
+    test: (g) => g.allMovedUp },
+  { id: 'boss-1', icon: '⚔️', name: 'Boss Slayer', desc: 'Defeat your first cycle boss',
+    test: (g) => g.bossKills >= 1 },
+  { id: 'boss-5', icon: '👑', name: 'Boss Royalty', desc: 'Defeat 5 cycle bosses',
+    test: (g) => g.bossKills >= 5 },
+  { id: 'superset-100', icon: '⚡', name: 'Superset Machine', desc: '100 superset sets completed',
+    test: (g) => g.supersetSets >= 100 },
+  { id: 'abs-500', icon: '🧱', name: 'Brick Wall', desc: '500 abs reps logged',
+    test: (g) => g.absReps >= 500 },
+  { id: 'pushup-500', icon: '💪', name: 'Push-Up Pro', desc: '500 push-up reps logged',
+    test: (g) => g.pushupReps >= 500 }
+];
+/* Full derived game state from history. PR = a set beating every prior
+   set of that exercise (weight for weighted lifts, reps for band/BW);
+   the first session of an exercise sets the baseline, never a PR.
+   Move-up = full prescribed sets at the top of the range in a session. */
+function analyzeHistory(sessions) {
+  const list = sortedSessions(sessions);
+  const best = {}; /* exId -> {weight, reps} */
+  const movedUp = new Set();
+  let xp = 0, prCount = 0, totalVolume = 0, totalReps = 0,
+    absReps = 0, pushupReps = 0, supersetSets = 0, setsDone = 0;
+  list.forEach((session) => {
+    let done = 0, total = 0;
+    (session.entries || []).forEach((en) => {
+      const ex = EX[en.exId]; if (!ex) return;
+      total += (en.sets || []).length;
+      const sets = doneSets(en);
+      done += sets.length;
+      if (allSetsAtTop(en, ex.repHigh, ex.sets)) {
+        movedUp.add(ex.id); xp += 40;
+      }
+      sets.forEach((set) => {
+        xp += setXP(ex, set);
+        setsDone++;
+        totalVolume += (set.weight || 0) * (set.reps || 0);
+        totalReps += set.reps || 0;
+        if (ex.id === 'weightedcrunch' || ex.id === 'reversecrunch' || ex.id === 'bandcrunch') absReps += set.reps || 0;
+        if (ex.id === 'pushup') pushupReps += set.reps || 0;
+        if (ex.superset) supersetSets++;
+        const b = best[ex.id];
+        if (b) {
+          const isPR = (ex.band || ex.bodyweight || ex.repsOnly || ex.core)
+            ? (set.reps || 0) > b.reps
+            : (set.weight || 0) > b.weight;
+          if (isPR) { prCount++; xp += 25; }
+        }
+        if (!b) best[ex.id] = { weight: set.weight || 0, reps: set.reps || 0 };
+        else {
+          b.weight = Math.max(b.weight, set.weight || 0);
+          b.reps = Math.max(b.reps, set.reps || 0);
+        }
+      });
+    });
+    if (total >= 10 && done >= total) xp += 50; /* full workout bonus */
+  });
+  const groups = cycleGroups(list);
+  let bossKills = 0;
+  const cycles = groups.map((g, i) => {
+    const prior = groups.slice(0, i).reduce((a, x) => a.concat(x.sessions), []);
+    const boss = bossForCycle(i, prior);
+    const damage = bossDamage(boss, g.sessions);
+    const killed = damage >= boss.target;
+    if (killed) { bossKills++; xp += 300; }
+    return { index: i, dates: g.dates, sessions: g.sessions, boss, damage, killed };
+  });
+  const slots = ['bench', 'chestfly', 'lateral', 'tricep', 'pushup', 'weightedcrunch',
+    'row', 'pullover', 'onearmrow', 'rearfly', 'inclinecurl', 'hammer', 'reversecrunch'];
+  const allMovedUp = slots.every((id) => movedUp.has(id)) &&
+    (movedUp.has('incline') || movedUp.has('overhead'));
+  const stats = { xp, level: levelForXP(xp), workouts: list.length,
+    cyclesDone: groups.filter((g) => g.dates.length >= 6).length,
+    prCount, totalVolume, totalReps, absReps, pushupReps, supersetSets,
+    setsDone, maxStreak: maxStreak(list), bossKills, cycles,
+    movedUp: Array.from(movedUp), allMovedUp };
+  stats.achievements = ACHIEVEMENTS.map((a) => ({
+    id: a.id, icon: a.icon, name: a.name, desc: a.desc, earned: !!a.test(stats) }));
+  /* Current boss: the in-progress cycle, or the next cycle's boss if the
+     last cycle is complete (6 dates) / no history yet. */
+  const last = cycles[cycles.length - 1];
+  if (!last) {
+    const boss = bossForCycle(0, []);
+    stats.currentBoss = { boss, damage: 0, killed: false, cycleIndex: 0 };
+  } else if (last.dates.length >= 6) {
+    const boss = bossForCycle(last.index + 1, list);
+    stats.currentBoss = { boss, damage: 0, killed: false, cycleIndex: last.index + 1 };
+  } else {
+    stats.currentBoss = { boss: last.boss, damage: last.damage,
+      killed: last.killed, cycleIndex: last.index };
+  }
+  return stats;
+}
+/* Ghost race: current done-set work score vs the ghost session's score
+   through the same number of done sets (entry order). */
+function ghostDelta(active, ghost) {
+  if (!active || !ghost) return null;
+  const cur = sessionSets(active);
+  const ghostSets = sessionSets(ghost);
+  const curScore = cur.reduce((a, x) => a + setWorkScore(x.ex, x.set), 0);
+  const paceScore = ghostSets.slice(0, cur.length)
+    .reduce((a, x) => a + setWorkScore(x.ex, x.set), 0);
+  const ghostTotal = ghostSets.reduce((a, x) => a + setWorkScore(x.ex, x.set), 0);
+  return { curScore, paceScore, ghostTotal, delta: curScore - paceScore,
+    setsDone: cur.length, ghostSets: ghostSets.length, ghostDate: ghost.date };
+}
+function lastGhostFor(sessions, kind, today) {
+  const list = sortedSessions(sessions)
+    .filter((s) => s.kind === kind && s.date < today);
+  return list.length ? list[list.length - 1] : null;
+}
+/* Live PR check for a set about to be celebrated: beats all history. */
+function isLivePR(ex, set, sessions) {
+  let seen = false, bestW = 0, bestR = 0;
+  sortedSessions(sessions).forEach((s) => {
+    (s.entries || []).forEach((en) => {
+      if (en.exId !== ex.id) return;
+      doneSets(en).forEach((x) => {
+        seen = true;
+        bestW = Math.max(bestW, x.weight || 0);
+        bestR = Math.max(bestR, x.reps || 0);
+      });
+    });
+  });
+  if (!seen) return false;
+  return (ex.band || ex.bodyweight || ex.repsOnly || ex.core)
+    ? (set.reps || 0) > bestR : (set.weight || 0) > bestW;
+}
+
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = { EXERCISES, EX, BAND_LEVELS, PUSHUP_VARIATIONS, extendedTop,
     lastEntryFor, allSetsAtTop, effectiveTop, computePrefill, trendFor, exerciseStats, DAY_KIND,
     beatTarget, backupNudgeDue, clampStepValue, applyRestRecMigration, PUSH_ORDER, PULL_ORDER, versionNum, isNewerVersion, shouldAttemptUpdate,
-    schedAddDays, deriveSchedule, normalizeSchedule, advanceSchedule, projectSchedule, oppositeKind };
+    schedAddDays, deriveSchedule, normalizeSchedule, advanceSchedule, projectSchedule, oppositeKind,
+    LEVEL_TITLES, xpForLevel, levelForXP, setWorkScore, setXP, sessionSets, sessionWorkScore,
+    cycleGroups, BOSS_TEMPLATES, bossForCycle, bossDamage, maxStreak, ACHIEVEMENTS,
+    analyzeHistory, ghostDelta, lastGhostFor, isLivePR };
 }
 
 /* ================= Browser app ================= */
@@ -389,7 +689,7 @@ function defaultState() {
   return { schema: SCHEMA_VERSION, sessions: [], active: null, altNext: 'incline',
     schedNext: 'push', schedCycle: 0, schedRestDate: null, schedLastRestDate: null, schedAdvancedDate: null,
     choices: {}, notes: {},
-    settings: { increment: 5, sound: true, vibrate: true, keepAwake: true,
+    settings: { increment: 5, sound: true, vibrate: true, keepAwake: true, confetti: true,
       lastExportAt: null, backupSnoozedUntil: 0, chartMetric: 'volume', rest30Migrated: true, restRecMigrated: true, rest, startWeights,
       bandLevel: 'Medium', pushupVariation: PUSHUP_VARIATIONS[0] } };
 }
@@ -452,6 +752,74 @@ function toast(msg) {
   const t = document.getElementById('toast');
   t.textContent = msg; t.classList.remove('hidden');
   clearTimeout(toast._h); toast._h = setTimeout(() => t.classList.add('hidden'), 3200);
+}
+
+/* ---------- Gamification UI: confetti, XP bar, boss, ghost ---------- */
+function confettiEnabled() {
+  if (state.settings.confetti === false) return false;
+  try {
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
+  } catch (e) {}
+  return true;
+}
+/* Lightweight canvas confetti — no library, self-removing, pointer-events
+   none so it can never block a tap mid-workout. */
+function confettiBurst(count) {
+  if (!confettiEnabled()) return;
+  const canvas = document.createElement('canvas');
+  canvas.className = 'confetti-canvas';
+  canvas.width = window.innerWidth; canvas.height = window.innerHeight;
+  document.body.appendChild(canvas);
+  const ctx = canvas.getContext('2d');
+  const colors = ['#ffb020', '#34d399', '#60a5fa', '#f472b6', '#f4f7fb'];
+  const parts = Array.from({ length: count || 90 }, () => ({
+    x: Math.random() * canvas.width, y: -20 - Math.random() * canvas.height * 0.35,
+    w: 6 + Math.random() * 6, h: 8 + Math.random() * 8,
+    vy: 2.2 + Math.random() * 3.2, vx: -1.4 + Math.random() * 2.8,
+    rot: Math.random() * Math.PI, vr: -0.12 + Math.random() * 0.24,
+    color: colors[Math.floor(Math.random() * colors.length)] }));
+  const started = Date.now();
+  (function frame() {
+    const elapsed = Date.now() - started;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    parts.forEach((p) => {
+      p.x += p.vx; p.y += p.vy; p.rot += p.vr;
+      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot);
+      ctx.globalAlpha = Math.max(0, 1 - elapsed / 2600);
+      ctx.fillStyle = p.color; ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+      ctx.restore();
+    });
+    if (elapsed < 2600) requestAnimationFrame(frame);
+    else canvas.remove();
+  })();
+}
+function gameStats() { return analyzeHistory(state.sessions); }
+function xpBarHTML(g) {
+  const lv = g.level;
+  return '<div class="xp-block"><div class="xp-head"><span class="xp-level">Lv ' + lv.level +
+    ' · ' + esc(lv.title) + '</span><span class="xp-num">' + lv.xp.toLocaleString() + ' XP</span></div>' +
+    '<div class="xp-track"><div class="xp-fill" style="width:' +
+    Math.round(lv.progress * 100) + '%"></div></div>' +
+    '<div class="xp-sub">' + lv.into.toLocaleString() + ' / ' + lv.need.toLocaleString() +
+    ' XP to Lv ' + (lv.level + 1) + '</div></div>';
+}
+function bossCardHTML(g, compact) {
+  const cb = g.currentBoss, boss = cb.boss;
+  const pct = Math.min(100, Math.round((cb.damage / boss.target) * 100));
+  const hpLeft = Math.max(0, boss.target - cb.damage);
+  return '<section class="card boss-card' + (compact ? ' boss-compact' : '') + '">' +
+    '<p class="eyebrow">⚔️ Cycle boss · cycle ' + (cb.cycleIndex + 1) + '</p>' +
+    '<h2>' + esc(boss.name) + (cb.killed ? ' — DEFEATED 👑' : '') + '</h2>' +
+    '<p class="muted small">' + esc(boss.desc) + '. Kill it for +300 XP.</p>' +
+    '<div class="boss-track"><div class="boss-fill" style="width:' + pct + '%"></div></div>' +
+    '<div class="boss-meta"><span>' + cb.damage.toLocaleString() + ' / ' +
+    boss.target.toLocaleString() + ' ' + esc(boss.unit) + '</span><b>' +
+    (cb.killed ? 'Boss down!' : hpLeft.toLocaleString() + ' HP left') + '</b></div></section>';
+}
+function streakFlameHTML(n) {
+  if (!n) return '0';
+  const size = Math.min(30, 17 + n); /* flame grows with the streak */
+  return '<span class="streak-flame" style="font-size:' + size + 'px" aria-hidden="true">🔥</span>' + n;
 }
 
 /* ---------- Rolling schedule / consistency / streak ---------- */
@@ -529,12 +897,35 @@ function finishWorkout() {
   if (lastPush && lastPush.sets[0]) state.settings.pushupVariation = lastPush.sets[0].variation;
   ensureSchedule();
   advanceSchedule(state, a.kind, todayStr());
+  const gameBefore = analyzeHistory(state.sessions);
+  const ghost = lastGhostFor(state.sessions, a.kind, todayStr());
+  const ghostResult = ghostDelta(a, ghost);
   state.sessions.push(a);
   state.active = null; save(); stopTimer();
+  const gameAfter = analyzeHistory(state.sessions);
+  const xpEarned = Math.max(0, gameAfter.xp - gameBefore.xp);
+  const leveledUp = gameAfter.level.level > gameBefore.level.level;
+  const unlocked = gameAfter.achievements.filter((x) => x.earned &&
+    !gameBefore.achievements.find((y) => y.id === x.id && y.earned));
+  const bossKilledNow = gameAfter.bossKills > gameBefore.bossKills;
   const mins = a.startedAt ? Math.max(1, Math.round((a.finishedAt - a.startedAt) / 60000)) : 1;
   const setsDone = a.entries.reduce((n, en) => n + en.sets.filter((s) => s.done).length, 0);
   const setsTotal = a.entries.reduce((n, en) => n + en.sets.length, 0);
   const partial = setsDone < setsTotal;
+  let gameHtml = '<div class="xp-earned">+' + xpEarned.toLocaleString() + ' XP</div>' + xpBarHTML(gameAfter);
+  if (leveledUp) gameHtml += '<p class="level-up">🎉 Level up! Lv ' + gameAfter.level.level +
+    ' · ' + esc(gameAfter.level.title) + '</p>';
+  if (bossKilledNow) gameHtml += '<p class="level-up">⚔️ Boss defeated! +300 XP</p>';
+  unlocked.forEach((x) => {
+    gameHtml += '<p class="unlock-line">' + x.icon + ' Achievement unlocked: <b>' +
+      esc(x.name) + '</b> — ' + esc(x.desc) + '</p>';
+  });
+  if (ghostResult) {
+    gameHtml += '<p class="muted small">👻 Ghost race vs ' + esc(ghostResult.ghostDate) + ': ' +
+      (ghostResult.curScore >= ghostResult.ghostTotal
+        ? 'you beat your ghost by ' + (ghostResult.curScore - ghostResult.ghostTotal).toLocaleString() + ' pts!'
+        : (ghostResult.ghostTotal - ghostResult.curScore).toLocaleString() + ' pts behind your ghost this time.') + '</p>';
+  }
   showModal('<h2>' + (a.kind === 'push' ? 'Push' : 'Pull') + (partial ? ' logged 💪' : ' complete 💪') + '</h2>' +
     '<p class="muted">' + (partial
       ? 'Partial workout saved — the sets you did count in full, and anything skipped just picks up where you left off next time.'
@@ -542,8 +933,13 @@ function finishWorkout() {
     '<div class="stat-row"><div class="stat"><div class="num">' + mins + '</div><div class="lbl">MINUTES</div></div>' +
     '<div class="stat"><div class="num">' + setsDone + '<span class="muted" style="font-size:.55em"> / ' + setsTotal + '</span></div><div class="lbl">SETS DONE</div></div>' +
     '<div class="stat"><div class="num">' + consistency() + '/6</div><div class="lbl">THIS CYCLE</div></div></div>' +
+    gameHtml +
     '<p style="margin-top:14px"><button class="big-cta" data-action="close-modal">Done</button></p>');
   render();
+  if (leveledUp || bossKilledNow || unlocked.length) confettiBurst(leveledUp || bossKilledNow ? 130 : 80);
+  if (unlocked.length) {
+    setTimeout(() => toast('🏆 ' + unlocked.map((x) => x.name).join(' · ') + ' unlocked!'), 600);
+  }
 }
 
 /* ---------- Rest timer (timestamp-based) ---------- */
@@ -909,10 +1305,12 @@ function todayHTML() {
       '<div class="row"><button class="secondary-cta" data-action="export-json">Export backup</button>' +
       '<button class="text-btn" data-action="backup-dismiss">Later</button></div></section>'
     : '';
+  const game = gameStats();
   return backupBanner + '<section class="card hero">' + cta + '<div class="week-strip">' + strip + '</div>' +
     '<div class="stat-row"><div class="stat"><div class="num">' + consistency() + '/6</div><div class="lbl">THIS CYCLE</div></div>' +
-    '<div class="stat"><div class="num">' + streak() + '</div><div class="lbl">SESSION STREAK</div></div>' +
-    '<div class="stat"><div class="num">' + readyCount + '</div><div class="lbl">READY TO MOVE UP</div></div></div></section>' +
+    '<div class="stat"><div class="num">' + streakFlameHTML(streak()) + '</div><div class="lbl">SESSION STREAK</div></div>' +
+    '<div class="stat"><div class="num">' + readyCount + '</div><div class="lbl">READY TO MOVE UP</div></div></div>' +
+    xpBarHTML(game) + '</section>' + bossCardHTML(game) +
     '<section class="card"><p class="eyebrow">Progressive overload</p><h2>How overload works here</h2>' +
     '<p class="muted">Hit the <b>top of the rep range on every set</b> and the app moves you up ' +
     state.settings.increment + ' lb next session, back to the bottom of the range. ' +
@@ -939,6 +1337,25 @@ function workoutHTML() {
       '<span class="preview-note">Preview — nothing is logged yet</span>' +
       '<button class="secondary-cta preview-start" data-action="begin">Start workout</button></div>';
   }
+  /* Ghost race + boss HP: one compact strip, updates on every check-off. */
+  const game = gameStats();
+  const ghost = lastGhostFor(state.sessions, a.kind, todayStr());
+  const gd = ghostDelta(a, ghost);
+  const cb = game.currentBoss;
+  /* Active sets count toward boss damage live (not yet in history). */
+  const liveBossDamage = cb.damage + bossDamage(cb.boss, [a]);
+  const bossPct = Math.min(100, Math.round((liveBossDamage / cb.boss.target) * 100));
+  html += '<section class="card game-strip">' +
+    (gd ? '<div class="ghost-line">👻 Ghost (' + esc(gd.ghostDate) + '): <b class="' +
+      (gd.delta >= 0 ? 'ghost-ahead' : 'ghost-behind') + '">' +
+      (gd.delta >= 0 ? '+' : '−') + Math.abs(gd.delta).toLocaleString() + ' pts</b> ' +
+      (gd.delta >= 0 ? 'ahead of pace' : 'behind pace') + ' · ' +
+      gd.curScore.toLocaleString() + ' / ' + gd.ghostTotal.toLocaleString() + ' pts</div>'
+      : '<div class="ghost-line">👻 No ghost yet — this session becomes the one to beat.</div>') +
+    '<div class="boss-meta"><span>⚔️ ' + esc(cb.boss.name) + '</span><b>' +
+    liveBossDamage.toLocaleString() + ' / ' + cb.boss.target.toLocaleString() + ' ' +
+    esc(cb.boss.unit) + (liveBossDamage >= cb.boss.target ? ' · DEFEATED 👑' : '') + '</b></div>' +
+    '<div class="boss-track"><div class="boss-fill" style="width:' + bossPct + '%"></div></div></section>';
   a.entries.forEach((en, ei) => {
     const ex = EX[en.exId];
     const pre = en.prefill || computePrefill(ex, state.sessions, state.settings, state.choices[ex.id]);
@@ -1058,10 +1475,19 @@ const CHART_METRICS = [
   { id: 'weight', label: 'Weight', key: 'topW', chartLabel: 'TOP-SET WEIGHT', unit: 'lb' },
   { id: 'reps', label: 'Total reps', key: 'totalReps', chartLabel: 'TOTAL REPS / SESSION', unit: 'reps' }];
 function progressHTML() {
+  const game = gameStats();
+  const earnedCount = game.achievements.filter((x) => x.earned).length;
   let html = '<section class="card hero"><p class="eyebrow">Your training</p><h2>Progress</h2>' +
     '<div class="stat-row"><div class="stat"><div class="num">' + state.sessions.length + '</div><div class="lbl">WORKOUTS</div></div>' +
     '<div class="stat"><div class="num">' + consistency() + '/6</div><div class="lbl">THIS CYCLE</div></div>' +
-    '<div class="stat"><div class="num">' + streak() + '</div><div class="lbl">STREAK</div></div></div>' +
+    '<div class="stat"><div class="num">' + streakFlameHTML(streak()) + '</div><div class="lbl">STREAK</div></div></div>' +
+    xpBarHTML(game) + '</section>' + bossCardHTML(game) +
+    '<section class="card"><p class="eyebrow">Trophy shelf · ' + earnedCount + ' / ' +
+    game.achievements.length + '</p><h2>Achievements</h2><div class="trophy-grid">' +
+    game.achievements.map((x) => '<div class="trophy' + (x.earned ? ' earned' : ' locked') + '">' +
+      '<div class="trophy-icon">' + x.icon + '</div><div class="trophy-name">' + esc(x.name) +
+      '</div><div class="trophy-desc">' + esc(x.desc) + '</div></div>').join('') +
+    '</div></section><section class="card hero"><p class="eyebrow">Exercises</p><h2>By exercise</h2>' +
     '<div class="metric-toggle" role="group" aria-label="Chart metric">' +
     CHART_METRICS.map((m) => '<button data-action="chart-metric" data-metric="' + m.id + '"' +
       ((state.settings.chartMetric || 'volume') === m.id ? ' class="on" aria-pressed="true"' : ' aria-pressed="false"') +
@@ -1127,7 +1553,8 @@ function settingsHTML() {
     '<input type="number" id="set-increment" value="' + s.increment + '" min="1" step="1"></div>' +
     '<div class="setting-row"><label>Timer sound</label><button class="toggle' + (s.sound ? ' on' : '') + '" data-action="toggle" data-key="sound">' + (s.sound ? 'ON' : 'OFF') + '</button></div>' +
     '<div class="setting-row"><label>Keep screen awake in workout</label><button class="toggle' + (s.keepAwake !== false ? ' on' : '') + '" data-action="toggle" data-key="keepAwake">' + (s.keepAwake !== false ? 'ON' : 'OFF') + '</button></div>' +
-    '<div class="setting-row"><label>Vibration</label><button class="toggle' + (s.vibrate ? ' on' : '') + '" data-action="toggle" data-key="vibrate">' + (s.vibrate ? 'ON' : 'OFF') + '</button></div></section>';
+    '<div class="setting-row"><label>Vibration</label><button class="toggle' + (s.vibrate ? ' on' : '') + '" data-action="toggle" data-key="vibrate">' + (s.vibrate ? 'ON' : 'OFF') + '</button></div>' +
+    '<div class="setting-row"><label>Celebration confetti</label><button class="toggle' + (s.confetti !== false ? ' on' : '') + '" data-action="toggle" data-key="confetti">' + (s.confetti !== false ? 'ON' : 'OFF') + '</button></div></section>';
   html += '<section class="card"><p class="eyebrow">Timer</p><h2>Rest times</h2><p class="muted small">Seconds after each set (after the pair on supersets).</p>';
   EXERCISES.forEach((ex) => {
     html += '<div class="setting-row"><label>' + esc(ex.name) + '</label>' +
@@ -1246,6 +1673,10 @@ function scrollToNextSet(a, ei, si) {
     window.scrollTo({ top: Math.max(0, y), behavior: 'smooth' });
   }, 60));
 }
+/* In-memory juice state (per app open; never persisted). */
+const prCelebrated = new Set();
+const supersetFirstAt = {}; /* superset id + round -> timestamp of first check */
+let supersetCombo = 0;
 function handleClick(e) {
   const btn = e.target.closest('[data-action]'); if (!btn) return;
   const act = btn.getAttribute('data-action');
@@ -1313,6 +1744,25 @@ function handleClick(e) {
           'Next: ' + EX[next.exId].name);
       }
       scrollToNextSet(a, ei, si);
+      /* Juice: live PR confetti + superset combo, toast-only, never modal. */
+      const prKey = ex.id + ':' + (set.weight || 0) + 'x' + (set.reps || 0);
+      if (!prCelebrated.has(prKey) && isLivePR(ex, set, state.sessions)) {
+        prCelebrated.add(prKey);
+        confettiBurst(70);
+        toast('⭐ PR! ' + ex.name + ' — ' +
+          ((ex.band || ex.bodyweight || ex.repsOnly) ? set.reps + ' reps'
+            : set.weight + ' ' + ex.unit + ' × ' + set.reps));
+      } else if (ex.superset) {
+        const pair = a.entries.filter((x) => EX[x.exId].superset === ex.superset);
+        const pairDone = pair.every((x) => x.sets[si] && x.sets[si].done);
+        const key = ex.superset + ':' + si;
+        if (!pairDone) supersetFirstAt[key] = Date.now();
+        else if (supersetFirstAt[key] && Date.now() - supersetFirstAt[key] < 180000) {
+          supersetCombo++;
+          toast('⚡ Superset combo ×' + supersetCombo + ' — back-to-back, no rest!');
+          delete supersetFirstAt[key];
+        }
+      }
     }
   }
   else if (act === 'toggle-note' && a) {
@@ -1359,7 +1809,8 @@ function handleClick(e) {
   }
   else if (act === 'toggle') {
     const key = btn.getAttribute('data-key');
-    state.settings[key] = key === 'keepAwake' ? state.settings[key] === false : !state.settings[key];
+    state.settings[key] = (key === 'keepAwake' || key === 'confetti')
+      ? state.settings[key] === false : !state.settings[key];
     save(); render(); syncWakeLock();
   }
   else if (act === 'rest-preset') {
