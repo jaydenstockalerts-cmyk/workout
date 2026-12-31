@@ -5,7 +5,7 @@
    flash are the reliable timer alerts on iPhone. Vibration calls are kept
    for Android/other browsers and fail silently on iOS. */
 
-const APP_VERSION = 'v19'; /* shown in Settings; keep in sync with sw.js CACHE_VERSION and version.json */
+const APP_VERSION = 'v20'; /* shown in Settings; keep in sync with sw.js CACHE_VERSION and version.json */
 
 /* ================= Exercise catalog ================= */
 const BAND_LEVELS = ['Light', 'Medium', 'Heavy', 'Extra Heavy'];
@@ -34,9 +34,6 @@ const EXERCISES = [
   { id:'pushup', name:'Push-Ups', day:'push', sets:2, repLow:1, repHigh:20, startWeight:0,
     unit:'BW', rest:45, bodyweight:true, demo:'pushup', muscles:'Chest · triceps · shoulders',
     cues:['Stop 1 rep shy of failure on each set.','Full range: chest to board/floor, lock out at top.','Rotate board grips between sessions.'] },
-  { id:'weightedcrunch', name:'Weighted Crunch', day:'push', sets:2, repLow:10, repHigh:15, startWeight:10,
-    unit:'one DB', rest:30, demo:'weightedcrunch', muscles:'Abs (loaded spinal flexion)',
-    cues:['Lie on your back, knees bent, hold one dumbbell on your chest with both hands.','Curl ribs down toward pelvis — round your spine and lift shoulder blades off the floor.','Do not pull on your neck; exhale hard at the top, lower slowly. Add 5 lb when 15s are easy.'] },
   { id:'row', name:'Chest-Supported DB Row', day:'pull', sets:4, repLow:8, repHigh:12, startWeight:35,
     unit:'lb ea', rest:90, demo:'row', muscles:'Mid-back · lats · rear delts · biceps',
     cues:['Chest glued to the incline bench, feet braced.','Pull elbows back and slightly out, squeeze shoulder blades.','Full stretch at the bottom every rep.'] },
@@ -54,11 +51,7 @@ const EXERCISES = [
     cues:['Bench ~45–60°, arms hang behind your torso.','Curl without swinging or drifting elbows forward.','Full stretch at the bottom every rep.'] },
   { id:'hammer', name:'Hammer Curls', day:'pull', sets:3, repLow:10, repHigh:15, startWeight:20,
     unit:'lb ea', rest:45, small:true, demo:'hammer', muscles:'Biceps · brachialis · forearms',
-    cues:['Neutral grip, elbows pinned to your sides.','Curl across slightly toward the opposite shoulder.','Control the lowering; no body English.'] },
-  { id:'reversecrunch', name:'Reverse Crunch', day:'pull', sets:2, repLow:12, repHigh:20, startWeight:0,
-    unit:'BW', rest:30, repsOnly:true, demo:'reversecrunch', muscles:'Abs (posterior pelvic tilt)',
-    cues:['Lie on your back, knees bent 90°, arms by your sides.','Curl your hips up off the floor by tilting your pelvis — knees come toward your chest, not just legs swinging.','Lower slowly (3s) until hips just touch; once 20s are easy, hold a light DB between your feet.'] }
-];
+    cues:['Neutral grip, elbows pinned to your sides.','Curl across slightly toward the opposite shoulder.','Control the lowering; no body English.'] }];
 const EX = {};
 EXERCISES.forEach((e) => { EX[e.id] = e; });
 /* Retired Tue/Sat core exercise: kept only so old History/CSV entries with
@@ -66,6 +59,12 @@ EXERCISES.forEach((e) => { EX[e.id] = e; });
    program, Progress, or Settings. */
 /* Retired exercises (v15 anchor swaps; dbfly restored to band in v16): kept
    only so old History/CSV entries still render. Not in EXERCISES. */
+EX.weightedcrunch = { id:'weightedcrunch', name:'Weighted Crunch', day:'push', sets:2, repLow:10, repHigh:15,
+  startWeight:10, unit:'one DB', rest:30, demo:'weightedcrunch', muscles:'Abs (loaded spinal flexion)',
+  cues:['Retired in v20 — abs are trained separately now. Kept so old history renders.'] };
+EX.reversecrunch = { id:'reversecrunch', name:'Reverse Crunch', day:'pull', sets:2, repLow:12, repHigh:20,
+  startWeight:0, unit:'BW', rest:30, repsOnly:true, demo:'reversecrunch', muscles:'Abs (posterior pelvic tilt)',
+  cues:['Retired in v20 — abs are trained separately now. Kept so old history renders.'] };
 EX.dbfly = { id:'dbfly', name:'Lying DB Fly (retired)', day:'push', sets:2, repLow:10, repHigh:15,
   startWeight:10, unit:'lb ea', rest:45, small:true, demo:'dbfly', muscles:'Chest (stretch)',
   cues:['Briefly in v15 — replaced by Band Chest Fly in v16.'] };
@@ -81,17 +80,17 @@ EX.straightarm = { id:'straightarm', name:'Straight-Arm Band Pulldown (retired)'
 EX.core = { id:'core', name:'Core — Band Crunch / Dead Bug', day:'pull', sets:2, repLow:8, repHigh:20,
   startWeight:0, unit:'reps/sec', rest:30, core:true, demo:'crunch', muscles:'Abs · core stability',
   cues:['Band crunch: curl ribs toward pelvis, exhale hard.','Dead bug: low back pressed to floor, move slow.'] };
-const PUSH_ORDER = ['bench', 'ALT', 'chestfly', 'lateral', 'tricep', 'pushup', 'weightedcrunch'];
-const PULL_ORDER = ['row', 'pullover', 'onearmrow', 'rearfly', 'inclinecurl', 'hammer', 'reversecrunch'];
-const DAY_KIND = { 0:'rest', 1:'push', 2:'pull', 3:'push', 4:'pull', 5:'push', 6:'pull' }; // Sun..Sat
+const PUSH_ORDER = ['bench', 'ALT', 'chestfly', 'lateral', 'tricep', 'pushup'];
+const PULL_ORDER = ['row', 'pullover', 'onearmrow', 'rearfly', 'inclinecurl', 'hammer'];
 
 /* ================= Progression engine (pure, testable) ================= */
 function extendedTop(ex) { return ex.repHigh >= 20 ? 25 : 20; }
 
 function lastEntryFor(sessions, exId) {
-  for (let i = sessions.length - 1; i >= 0; i--) {
-    const entry = (sessions[i].entries || []).find((en) => en.exId === exId);
-    if (entry && entry.sets && entry.sets.some((s) => s.done)) return { session: sessions[i], entry };
+  const list = sortedSessions(sessions);
+  for (let i = list.length - 1; i >= 0; i--) {
+    const entry = (list[i].entries || []).find((en) => en.exId === exId);
+    if (entry && entry.sets && entry.sets.some((s) => s.done)) return { session: list[i], entry };
   }
   return null;
 }
@@ -125,6 +124,7 @@ function computePrefill(ex, sessions, settings, choice) {
   if (ex.band) base.band = base.last.band;
   if (ex.bodyweight) base.variation = base.last.variation;
   const top = effectiveTop(ex, choice);
+  base.top = top;
   const hitTop = allSetsAtTop(found.entry, top, ex.sets);
   if (ex.bodyweight) {
     const reps = sets[0].reps || 0;
@@ -153,7 +153,8 @@ function computePrefill(ex, sessions, settings, choice) {
     base.repTarget = ex.repLow;
     return base;
   }
-  if (ex.small && !choice) {
+  if (ex.small && (!choice || (choice.mode === 'band' && choice.weight != null &&
+      choice.weight !== lastWeight))) {
     base.promptChoice = true;
     base.suggestion = 'All sets hit ' + top + ' reps. +5 lb is a big jump here — pick how to progress:';
     base.repTarget = ex.repLow;
@@ -162,7 +163,8 @@ function computePrefill(ex, sessions, settings, choice) {
   if (ex.small && choice && choice.mode === 'extend' && top < extendedTop(ex)) {
     base.repTarget = ex.repLow; return base; // unreachable guard
   }
-  if (ex.small && choice && choice.mode === 'band' && !choice.bandAppliedFor) {
+  if (ex.small && choice && choice.mode === 'band' &&
+      (choice.weight == null || choice.weight === lastWeight)) {
     base.bandAdded = true; base.repTarget = ex.repLow;
     base.suggestion = 'Same weight + light band added. Build back to ' + top + ' reps.';
     return base;
@@ -176,7 +178,7 @@ function computePrefill(ex, sessions, settings, choice) {
 }
 function trendFor(ex, sessions) {
   const entries = [];
-  sessions.forEach((s) => {
+  sortedSessions(sessions).forEach((s) => {
     const en = (s.entries || []).find((x) => x.exId === ex.id);
     if (en && doneSets(en).length) entries.push(en);
   });
@@ -191,7 +193,7 @@ function trendFor(ex, sessions) {
 function exerciseStats(ex, sessions, settings, choice) {
   let prWeight = 0, prReps = 0, bestVolume = 0, count = 0;
   const points = [];
-  sessions.forEach((s) => {
+  sortedSessions(sessions).forEach((s) => {
     const en = (s.entries || []).find((x) => x.exId === ex.id);
     if (!en || !doneSets(en).length) return;
     count++;
@@ -219,8 +221,8 @@ function beatTarget(ex, pre, si) {
   let target;
   if (pre.movedUp) target = ex.repLow;                 /* new weight/band: rebuild from bottom */
   else if (ex.bodyweight) target = lastReps >= 20 ? 20 : lastReps + 1;
-  else if (lastReps >= ex.repHigh) target = ex.repHigh; /* already at top: match it */
-  else target = Math.min(lastReps + 1, ex.repHigh);
+  else if (lastReps >= (pre.top || ex.repHigh)) target = pre.top || ex.repHigh; /* at top: match it */
+  else target = Math.min(lastReps + 1, pre.top || ex.repHigh);
   const verb = pre.movedUp ? 'target' : (target > lastReps ? 'beat it' : 'match it');
   return { lastReps, target, text: 'Last ' + lastDesc + ' · ' + verb + ': ' + target };
 }
@@ -246,8 +248,7 @@ function clampStepValue(field, raw) {
   return Math.min(300, Math.max(0, Math.round(n))); /* reps / seconds */
 }
 /* One-time v13 migration: set every exercise rest to the recommended
-   catalog default (90s compounds, 60s secondary/supersets, 45s isolation,
-   30s abs) once, superseding the v12 all-30s migration. The flag makes
+   catalog default (90s compounds, 60s secondary/supersets, 45s isolation) once, superseding the v12 all-30s migration. The flag makes
    later manual Settings changes stick. */
 function applyRestRecMigration(settings) {
   if (!settings || settings.restRecMigrated) return false;
@@ -379,7 +380,7 @@ function projectSchedule(state, sessions, today) {
    XP: per done set 10 + work bonus (workScore/75, cap +15), +50 for a
    fully completed workout, +25 per PR set, +40 per move-up earned,
    +300 per boss kill. workScore = weight x reps, or reps x 15 for
-   band/bodyweight work so fly/push-ups/abs count too. */
+   band/bodyweight work so fly/push-ups count too. */
 const LEVEL_TITLES = ['Rookie', 'Gym Regular', 'Grinder', 'Plate Loader', 'Volume Goblin',
   'Pump Chaser', 'Ironclad', 'Swole Scholar', 'Apex Lifter', 'Titan of the Upper Body'];
 function xpForLevel(level) { /* cumulative XP to reach this level */
@@ -444,22 +445,22 @@ const BOSS_TEMPLATES = [
       .reduce((b, x) => b + (x.set.weight || 0) * (x.set.reps || 0), 0), 0),
     fallback: 24000 },
   { id: 'bigthree', name: 'Sir Skips-Legs', unit: 'lb·reps',
-    desc: 'Bench + row volume this cycle (beat last cycle by 5%)',
+    desc: 'Bench + row volume this cycle (beat your best cycle)',
     metric: (ss) => ss.reduce((a, s) => a + sessionSets(s)
       .filter((x) => x.ex.id === 'bench' || x.ex.id === 'row')
       .reduce((b, x) => b + (x.set.weight || 0) * (x.set.reps || 0), 0), 0),
-    fallback: 8000, scale: 1.05 },
+    fallback: 8000, scale: 1.03 },
   { id: 'reps', name: 'The Rep Reaper', unit: 'reps',
     desc: 'Total reps logged this cycle',
     metric: (ss) => ss.reduce((a, s) => a + sessionSets(s)
       .reduce((b, x) => b + (x.set.reps || 0), 0), 0),
-    fallback: 1350 },
-  { id: 'abs', name: 'Captain Core', unit: 'abs reps',
-    desc: 'Crunch + reverse crunch reps this cycle',
+    fallback: 1200 },
+  { id: 'delts', name: 'The Shoulder Boulder', unit: 'delt reps',
+    desc: 'Lateral raise + rear delt fly reps this cycle',
     metric: (ss) => ss.reduce((a, s) => a + sessionSets(s)
-      .filter((x) => x.ex.id === 'weightedcrunch' || x.ex.id === 'reversecrunch' || x.ex.id === 'bandcrunch')
+      .filter((x) => x.ex.id === 'lateral' || x.ex.id === 'rearfly')
       .reduce((b, x) => b + (x.set.reps || 0), 0), 0),
-    fallback: 160 },
+    fallback: 280 },
   { id: 'arms', name: 'The Curl Bro', unit: 'curl reps',
     desc: 'Incline + hammer curl reps this cycle',
     metric: (ss) => ss.reduce((a, s) => a + sessionSets(s)
@@ -469,10 +470,10 @@ const BOSS_TEMPLATES = [
   { id: 'sets', name: 'The Consistency Kraken', unit: 'sets',
     desc: 'Total sets completed this cycle',
     metric: (ss) => ss.reduce((a, s) => a + sessionSets(s).length, 0),
-    fallback: 110 }
+    fallback: 100 }
 ];
 /* One boss per cycle, rotating templates. Target scales from the best
-   prior cycle's metric (x template scale, default +2%) so it stays a
+   prior cycle's metric (x template scale, default match it) so it stays a
    stretch; with no baseline it uses a sensible default. Baseline uses
    only prior cycles, so the target never moves mid-cycle. */
 function bossForCycle(cycleIndex, priorSessions) {
@@ -482,7 +483,7 @@ function bossForCycle(cycleIndex, priorSessions) {
   const prior = cycleGroups(priorSessions || []);
   if (prior.length) {
     const best = Math.max.apply(null, prior.map((g) => t.metric(g.sessions)));
-    if (best > 0) target = Math.max(1, Math.round(best * (t.scale || 1.02)));
+    if (best > 0) target = Math.max(1, Math.round(best * (t.scale || 1.0)));
   }
   return { templateId: t.id, name: t.name, desc: t.desc, unit: t.unit,
     target, cycleIndex };
@@ -547,8 +548,8 @@ const ACHIEVEMENTS = [
     test: (g) => g.bossKills >= 5 },
   { id: 'superset-100', icon: '⚡', name: 'Superset Machine', desc: '100 superset sets completed',
     test: (g) => g.supersetSets >= 100 },
-  { id: 'abs-500', icon: '🧱', name: 'Brick Wall', desc: '500 abs reps logged',
-    test: (g) => g.absReps >= 500 },
+  { id: 'abs-500', icon: '🧱', name: 'Shoulder Boulder', desc: '750 lateral + rear delt reps logged',
+    test: (g) => g.deltReps >= 750 || g.absReps >= 500 },
   { id: 'pushup-500', icon: '💪', name: 'Push-Up Pro', desc: '500 push-up reps logged',
     test: (g) => g.pushupReps >= 500 }
 ];
@@ -561,7 +562,7 @@ function analyzeHistory(sessions) {
   const best = {}; /* exId -> {weight, reps} */
   const movedUp = new Set();
   let xp = 0, prCount = 0, totalVolume = 0, totalReps = 0,
-    absReps = 0, pushupReps = 0, supersetSets = 0, setsDone = 0;
+    absReps = 0, deltReps = 0, pushupReps = 0, supersetSets = 0, setsDone = 0;
   list.forEach((session) => {
     let done = 0, total = 0;
     (session.entries || []).forEach((en) => {
@@ -578,6 +579,7 @@ function analyzeHistory(sessions) {
         totalVolume += (set.weight || 0) * (set.reps || 0);
         totalReps += set.reps || 0;
         if (ex.id === 'weightedcrunch' || ex.id === 'reversecrunch' || ex.id === 'bandcrunch') absReps += set.reps || 0;
+        if (ex.id === 'lateral' || ex.id === 'rearfly') deltReps += set.reps || 0;
         if (ex.id === 'pushup') pushupReps += set.reps || 0;
         if (ex.superset) supersetSets++;
         const b = best[ex.id];
@@ -606,13 +608,13 @@ function analyzeHistory(sessions) {
     if (killed) { bossKills++; xp += 300; }
     return { index: i, dates: g.dates, sessions: g.sessions, boss, damage, killed };
   });
-  const slots = ['bench', 'chestfly', 'lateral', 'tricep', 'pushup', 'weightedcrunch',
-    'row', 'pullover', 'onearmrow', 'rearfly', 'inclinecurl', 'hammer', 'reversecrunch'];
+  const slots = ['bench', 'chestfly', 'lateral', 'tricep', 'pushup',
+    'row', 'pullover', 'onearmrow', 'rearfly', 'inclinecurl', 'hammer'];
   const allMovedUp = slots.every((id) => movedUp.has(id)) &&
     (movedUp.has('incline') || movedUp.has('overhead'));
   const stats = { xp, level: levelForXP(xp), workouts: list.length,
     cyclesDone: groups.filter((g) => g.dates.length >= 6).length,
-    prCount, totalVolume, totalReps, absReps, pushupReps, supersetSets,
+    prCount, totalVolume, totalReps, absReps, deltReps, pushupReps, supersetSets,
     setsDone, maxStreak: maxStreak(list), bossKills, cycles,
     movedUp: Array.from(movedUp), allMovedUp };
   stats.achievements = ACHIEVEMENTS.map((a) => ({
@@ -636,8 +638,10 @@ function analyzeHistory(sessions) {
    through the same number of done sets (entry order). */
 function ghostDelta(active, ghost) {
   if (!active || !ghost) return null;
-  const cur = sessionSets(active);
-  const ghostSets = sessionSets(ghost);
+  const noAbs = (x) => x.ex.id !== 'weightedcrunch' && x.ex.id !== 'reversecrunch' &&
+    x.ex.id !== 'bandcrunch' && x.ex.id !== 'core';
+  const cur = sessionSets(active).filter(noAbs);
+  const ghostSets = sessionSets(ghost).filter(noAbs);
   const curScore = cur.reduce((a, x) => a + setWorkScore(x.ex, x.set), 0);
   const paceScore = ghostSets.slice(0, cur.length)
     .reduce((a, x) => a + setWorkScore(x.ex, x.set), 0);
@@ -670,7 +674,7 @@ function isLivePR(ex, set, sessions) {
 
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = { EXERCISES, EX, BAND_LEVELS, PUSHUP_VARIATIONS, extendedTop,
-    lastEntryFor, allSetsAtTop, effectiveTop, computePrefill, trendFor, exerciseStats, DAY_KIND,
+    lastEntryFor, allSetsAtTop, effectiveTop, computePrefill, trendFor, exerciseStats,
     beatTarget, backupNudgeDue, clampStepValue, applyRestRecMigration, PUSH_ORDER, PULL_ORDER, versionNum, isNewerVersion, shouldAttemptUpdate,
     schedAddDays, deriveSchedule, normalizeSchedule, advanceSchedule, projectSchedule, oppositeKind,
     LEVEL_TITLES, xpForLevel, levelForXP, setWorkScore, setXP, sessionSets, sessionWorkScore,
@@ -698,7 +702,16 @@ function migrate(state) {
   if (!state || typeof state !== 'object') return defaultState();
   if (!state.schema) state.schema = SCHEMA_VERSION;
   const d = defaultState();
-  state.sessions = Array.isArray(state.sessions) ? state.sessions : [];
+  state.sessions = (Array.isArray(state.sessions) ? state.sessions : [])
+    .filter((x) => x && typeof x.date === 'string' && Array.isArray(x.entries))
+    .map((x) => Object.assign({}, x, { entries: x.entries
+      .filter((en) => en && typeof en.exId === 'string' && Array.isArray(en.sets)) }));
+  if (state.active && (!Array.isArray(state.active.entries) ||
+      !state.active.entries.every((en) => en && Array.isArray(en.sets)))) state.active = null;
+  /* Resuming a started workout on a later day: it counts for today. */
+  if (state.active && state.active.startedAt && state.active.date !== todayStr()) {
+    state.active.date = todayStr();
+  }
   state.choices = state.choices || {}; state.notes = state.notes || {};
   state.altNext = state.altNext === 'overhead' ? 'overhead' : 'incline';
   const hadRestRec = !!(state.settings && state.settings.restRecMigrated);
@@ -706,6 +719,8 @@ function migrate(state) {
   state.settings.rest = Object.assign({}, d.settings.rest, state.settings.rest || {});
   if (!hadRestRec) { state.settings.restRecMigrated = false; applyRestRecMigration(state.settings); }
   state.settings.startWeights = Object.assign({}, d.settings.startWeights, state.settings.startWeights || {});
+  if (['volume', 'weight', 'reps'].indexOf(state.settings.chartMetric) < 0) state.settings.chartMetric = 'volume';
+  state.settings.increment = Math.min(25, Math.max(1, +state.settings.increment || 5));
   if (['push', 'pull', 'rest'].indexOf(state.schedNext) < 0 ||
       typeof state.schedCycle !== 'number') {
     Object.assign(state, deriveSchedule(state.sessions, todayStr()));
@@ -861,7 +876,7 @@ function buildSession(kind) {
     const pre = computePrefill(ex, state.sessions, state.settings, state.choices[id]);
     return { exId: id, note: state.notes[id] || '', prefill: pre,
       sets: Array.from({ length: ex.sets }, () => ({
-        weight: pre.weight, reps: pre.repTarget, rir: null, done: false,
+        weight: pre.weight, reps: pre.repTarget, done: false,
         band: pre.band, variation: pre.variation, seconds: 0 })) };
   });
   return { id: 's' + Date.now(), kind, date: todayStr(), startedAt: null,
@@ -890,11 +905,14 @@ function finishWorkout() {
   }
   a.finishedAt = Date.now();
   a.entries.forEach((en) => { state.notes[en.exId] = en.note || ''; delete en.prefill; });
-  if (a.kind === 'push' && a.altUsed) {
+  const altEntry = a.entries.find((en) => en.exId === a.altUsed);
+  if (a.kind === 'push' && a.altUsed && altEntry && altEntry.sets.some((x) => x.done)) {
     state.altNext = a.altUsed === 'incline' ? 'overhead' : 'incline';
   }
   const lastPush = a.entries.find((en) => en.exId === 'pushup');
-  if (lastPush && lastPush.sets[0]) state.settings.pushupVariation = lastPush.sets[0].variation;
+  if (lastPush && lastPush.sets.some((x) => x.done)) {
+    state.settings.pushupVariation = lastPush.sets.find((x) => x.done).variation;
+  }
   ensureSchedule();
   advanceSchedule(state, a.kind, todayStr());
   const gameBefore = analyzeHistory(state.sessions);
@@ -997,14 +1015,17 @@ function tickTimer() {
 }
 /* ---------- Screen wake lock during workouts ---------- */
 let wakeLock = null;
+let wakeLockPending = false;
 async function acquireWakeLock() {
   if (!state.active || !state.active.startedAt || state.settings.keepAwake === false) return;
   if (!('wakeLock' in navigator) || document.visibilityState !== 'visible') return;
-  if (wakeLock) return;
+  if (wakeLock || wakeLockPending) return;
+  wakeLockPending = true;
   try {
     wakeLock = await navigator.wakeLock.request('screen');
     wakeLock.addEventListener('release', () => { wakeLock = null; });
   } catch (err) { wakeLock = null; /* unsupported / denied: silent no-op */ }
+  wakeLockPending = false;
 }
 function releaseWakeLock() {
   if (wakeLock) { const wl = wakeLock; wakeLock = null; wl.release().catch(() => {}); }
@@ -1060,7 +1081,7 @@ document.querySelectorAll('[data-timer]').forEach((btn) => {
       tickTimer();
     } else {
       const delta = act === 'plus' ? 15 : -15;
-      if (timer.pausedRemaining != null) timer.pausedRemaining = Math.max(0, timer.pausedRemaining + delta);
+      if (timer.pausedRemaining != null) timer.pausedRemaining = Math.max(1, timer.pausedRemaining + delta);
       else timer.endsAt += delta * 1000;
       timer.total = Math.max(1, timer.total + delta);
       try { localStorage.setItem('ubw.timer', JSON.stringify(timer)); } catch (e) {}
@@ -1225,7 +1246,7 @@ function demoSVG(kind) {
   return '<svg viewBox="0 0 220 165" role="img" aria-label="Animated exercise demonstration">' + body + '</svg>';
 }
 function showDemo(exId) {
-  const ex = EX[exId];
+  const ex = EX[exId]; if (!ex) return;
   showModal('<h2>' + esc(ex.name) + '</h2><p class="muted">' + esc(ex.muscles) + '</p>' +
     '<div class="demo-stage">' + demoSVG(ex.demo) + '</div>' +
     '<ul class="cue-list">' + ex.cues.map((c) => '<li>' + esc(c) + '</li>').join('') + '</ul>' +
@@ -1264,11 +1285,11 @@ function todayHTML() {
       (slot.done ? '✓ ' + (slot.kind === 'push' ? 'Push' : 'Pull')
         : slot.kind === 'rest' ? 'Rest' : slot.kind === 'push' ? 'Push' : 'Pull') + '</div></div>';
   }).join('');
-  const readyCount = EXERCISES.filter((ex) =>
+  const readyCount = EXERCISES.filter((ex) => (!ex.alt || ex.id === state.altNext) &&
     computePrefill(ex, state.sessions, state.settings, state.choices[ex.id]).ready).length;
   const planLine = (kind) => kind === 'push'
-    ? 'Bench · ' + (state.altNext === 'incline' ? 'Incline press' : 'Overhead press') + ' · band chest fly · lateral/tricep superset · push-ups · weighted crunch finisher'
-    : 'Rows · DB pullover · single-arm rows · rear delt/curl superset · hammer curls · reverse crunch finisher';
+    ? 'Bench · ' + (state.altNext === 'incline' ? 'Incline press' : 'Overhead press') + ' · band chest fly · lateral/tricep superset · push-ups'
+    : 'Rows · DB pullover · single-arm rows · rear delt/curl superset · hammer curls';
   const doneTodayList = state.sessions.filter((x) => x.date === today);
   let cta = '';
   if (doneTodayList.length) {
@@ -1422,7 +1443,7 @@ function workoutHTML() {
   return html;
 }
 function setRowHTML(ex, ei, si, s, isCurrent, pre) {
-  const weightStepper = (ex.band || ex.bodyweight || ex.core || ex.repsOnly || ex.repsOnly)
+  const weightStepper = (ex.band || ex.bodyweight || ex.core || ex.repsOnly)
     ? '<div class="stepper solo"><div class="val"><b>' + (ex.band ? '🎗' : (ex.bodyweight || ex.repsOnly) ? 'BW' : '—') + '</b><span>' + esc(ex.unit) + '</span></div></div>'
     : '<div class="stepper"><button data-action="step" data-entry="' + ei + '" data-set="' + si + '" data-field="weight" data-delta="-5" aria-label="Less weight">−</button>' +
       '<button type="button" class="val" data-action="edit-value" data-entry="' + ei + '" data-set="' + si + '" data-field="weight" aria-label="Type weight"><b>' + s.weight + '</b><span>' + esc(ex.unit) + '</span></button>' +
@@ -1492,7 +1513,7 @@ function progressHTML() {
     CHART_METRICS.map((m) => '<button data-action="chart-metric" data-metric="' + m.id + '"' +
       ((state.settings.chartMetric || 'volume') === m.id ? ' class="on" aria-pressed="true"' : ' aria-pressed="false"') +
       '>' + m.label + '</button>').join('') + '</div>' +
-    '<p class="muted small metric-note">Volume = weight × reps summed over the session, so rep progress at the same weight shows up. Bodyweight / abs always chart total reps.</p></section>';
+    '<p class="muted small metric-note">Volume = weight × reps summed over the session, so rep progress at the same weight shows up. Band / bodyweight always chart total reps.</p></section>';
   EXERCISES.forEach((ex) => {
     const st = exerciseStats(ex, state.sessions, state.settings, state.choices[ex.id]);
     html += '<section class="card progress-ex"><div class="ex-head"><div class="ex-titles"><h3 class="ex-name">' + esc(ex.name) + '</h3>' +
@@ -1603,11 +1624,11 @@ function exportJSON() {
   toast('Backup exported — keep it somewhere safe.');
 }
 function exportCSV() {
-  const rows = [['date', 'workout', 'exercise', 'set', 'weight', 'unit', 'reps', 'rir', 'band', 'variation', 'done']];
+  const rows = [['date', 'workout', 'exercise', 'set', 'weight', 'unit', 'reps', 'band', 'variation', 'done']];
   state.sessions.forEach((s) => s.entries.forEach((en) => {
     const ex = EX[en.exId];
     en.sets.forEach((set, i) => rows.push([s.date, s.kind, ex ? ex.name : en.exId, i + 1,
-      set.weight || 0, ex ? ex.unit : '', set.reps || 0, set.rir == null ? '' : set.rir,
+      set.weight || 0, ex ? ex.unit : '', set.reps || 0,
       set.band || '', set.variation || '', set.done ? 'yes' : 'no']));
   }));
   const csv = rows.map((r) => r.map((c) => '"' + String(c).replace(/"/g, '""') + '"').join(',')).join('\n');
@@ -1629,6 +1650,9 @@ function importJSON(file) {
 }
 
 /* ---------- Events ---------- */
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeModal();
+});
 document.getElementById('tabbar').addEventListener('click', (e) => {
   const btn = e.target.closest('[data-tab]'); if (!btn) return;
   currentTab = btn.getAttribute('data-tab'); render(); window.scrollTo(0, 0);
@@ -1701,7 +1725,10 @@ function handleClick(e) {
   else if (act === 'demo') showDemo(btn.getAttribute('data-ex'));
   else if (act === 'choice') {
     const exId = btn.getAttribute('data-ex'); const mode = btn.getAttribute('data-mode');
-    state.choices[exId] = { mode, chosenAt: todayStr() };
+    const choiceEntry = a && a.entries.find((x) => x.exId === exId);
+    state.choices[exId] = { mode, chosenAt: todayStr(),
+      weight: choiceEntry && choiceEntry.prefill && choiceEntry.prefill.last
+        ? choiceEntry.prefill.last.weight : null };
     if (a) {
       const en = a.entries.find((x) => x.exId === exId);
       if (en) en.prefill = computePrefill(EX[exId], state.sessions, state.settings, state.choices[exId]);
@@ -1716,7 +1743,7 @@ function handleClick(e) {
     const set = en.sets[+btn.getAttribute('data-set')];
     const field = btn.getAttribute('data-field');
     const delta = +btn.getAttribute('data-delta');
-    set[field] = Math.max(0, (set[field] || 0) + delta);
+    set[field] = clampStepValue(field, (set[field] || 0) + delta);
     save(); render();
   }
   else if (act === 'check' && a) {
@@ -1724,6 +1751,7 @@ function handleClick(e) {
     const ei = +btn.getAttribute('data-entry'); const si = +btn.getAttribute('data-set');
     const en = a.entries[ei]; const ex = EX[en.exId]; const set = en.sets[si];
     set.done = !set.done;
+    if (!set.done) stopTimer();
     if (set.done) beginWorkout(); /* first checked set starts timer + wake lock */
     save(); render();
     if (set.done) {
@@ -1774,22 +1802,26 @@ function handleClick(e) {
   else if (act === 'add-set' && a) {
     const en = a.entries[+btn.getAttribute('data-entry')];
     const last = en.sets[en.sets.length - 1];
-    en.sets.push(Object.assign({}, last, { done: false, rir: null }));
+    en.sets.push(Object.assign({}, last, { done: false }));
     save(); render();
   }
   else if (act === 'remove-set' && a) {
     const en = a.entries[+btn.getAttribute('data-entry')];
-    if (en.sets.length > 1) en.sets.pop();
+    const lastSet = en.sets[en.sets.length - 1];
+    if (en.sets.length > 1 && (!lastSet.done || confirm('Remove a checked-off set?'))) en.sets.pop();
     save(); render();
   }
   else if (act === 'swap-alt' && a) {
     const ei = +btn.getAttribute('data-entry');
-    const cur = a.entries[ei]; const altId = EX[cur.exId].alt;
+    const cur = a.entries[ei];
+    if (cur.sets.some((x) => x.done) &&
+        !confirm('Swap exercise? Checked-off sets here will be discarded.')) return;
+    const altId = EX[cur.exId].alt;
     const ex = EX[altId];
     const pre = computePrefill(ex, state.sessions, state.settings, state.choices[altId]);
     a.entries[ei] = { exId: altId, note: state.notes[altId] || '', prefill: pre,
       sets: Array.from({ length: ex.sets }, () => ({ weight: pre.weight, reps: pre.repTarget,
-        rir: null, done: false, band: pre.band, variation: pre.variation, seconds: 0 })) };
+        done: false, band: pre.band, variation: pre.variation, seconds: 0 })) };
     a.altUsed = altId;
     save(); render();
   }
@@ -1799,11 +1831,25 @@ function handleClick(e) {
   }
   else if (act === 'delete-set') {
     const s = state.sessions.find((x) => x.id === btn.getAttribute('data-id'));
-    if (s) { s.entries[+btn.getAttribute('data-entry')].sets.splice(+btn.getAttribute('data-set'), 1); save(); render(); }
+    if (s && confirm('Delete this set from history?')) {
+      s.entries[+btn.getAttribute('data-entry')].sets.splice(+btn.getAttribute('data-set'), 1);
+      save(); render();
+    }
   }
   else if (act === 'delete-session') {
     if (confirm('Delete this workout permanently?')) {
+      const del = state.sessions.find((x) => x.id === btn.getAttribute('data-id'));
       state.sessions = state.sessions.filter((x) => x.id !== btn.getAttribute('data-id'));
+      /* Roll the rolling schedule back if this was the session that
+         advanced it and no other workout remains that day. */
+      if (del && state.schedAdvancedDate === del.date &&
+          !state.sessions.some((x) => x.date === del.date)) {
+        state.schedCycle = Math.max(0, (state.schedCycle || 1) - 1);
+        state.schedNext = del.kind; state.schedRestDate = null;
+        const prev = sortedSessions(state.sessions);
+        state.schedAdvancedDate = prev.length ? prev[prev.length - 1].date : null;
+        if (del.kind === 'push' && del.altUsed) state.altNext = del.altUsed;
+      }
       expandedHistory = null; save(); render(); toast('Workout deleted.');
     }
   }
@@ -1861,7 +1907,7 @@ document.getElementById('view').addEventListener('pointerdown', (e) => {
   const apply = () => {
     if (!state.active) return;
     const set = state.active.entries[ei].sets[si];
-    set[field] = Math.max(0, (set[field] || 0) + delta);
+    set[field] = clampStepValue(field, (set[field] || 0) + delta);
     const val = btn.parentElement.querySelector('.val b');
     if (val) val.textContent = set[field];
     save();
@@ -1893,7 +1939,7 @@ document.getElementById('view').addEventListener('change', (e) => {
   const el = e.target;
   if (el.id === 'import-file' && el.files[0]) { importJSON(el.files[0]); return; }
   if (el.id === 'set-increment') {
-    state.settings.increment = Math.max(1, +el.value || 5); save(); return;
+    state.settings.increment = Math.min(25, Math.max(1, +el.value || 5)); save(); return;
   }
   if (el.hasAttribute('data-rest')) {
     state.settings.rest[el.getAttribute('data-rest')] = Math.max(0, +el.value || 0); save(); render(); return;
