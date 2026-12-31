@@ -17,7 +17,7 @@ HTML/CSS/JS, no build step, no dependencies.
   locking the phone doesn't drift the clock.
 - Animated exercise demos (inline SVG, no external GIFs) with form cues.
 - Progress charts, PRs, history with edit/delete, JSON/CSV export, JSON import.
-- Gamification (v19), all derived from logged history so it recomputes if
+- Gamification (v19; abs finishers removed in v20 — abs trained separately), all derived from logged history so it recomputes if
   history is edited: XP + levels/titles, 20 achievements with a trophy
   shelf, a rotating boss challenge per 6-workout cycle (+300 XP on kill),
   beat-your-ghost pace line during workouts, PR/level-up/boss confetti
@@ -63,9 +63,9 @@ plenty) and keep it somewhere safe. Restore anytime with **Import backup**.
 Edit files, push to `main`, and **bump all three version markers in sync**
 (e.g. v10 → v11):
 
-1. `CACHE_VERSION` in `sw.js` (`ubw-v15`)
-2. `APP_VERSION` in `app.js` (`v15`)
-3. `version` in `version.json` (`v15`)
+1. `CACHE_VERSION` in `sw.js` (`ubw-v20`)
+2. `APP_VERSION` in `app.js` (`v20`)
+3. `version` in `version.json` (`v20`)
 
 The app checks `version.json` (fetched no-store) on open/foreground and via
 Settings → Check for update. If the server version is newer but the service
